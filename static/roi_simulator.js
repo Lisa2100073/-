@@ -209,6 +209,10 @@ function initOptDecision() {
   loadRoiPortfolio();
   loadViewerReco();          // 老闆唯讀建議卡（卡片可見性由角色控制）
   renderPlan();              // 還原升級計畫（sessionStorage）
+  // 進頁就重畫預算情境表（用當前角色+最新碼），不再只靠 Dashboard 渲染 → 決策動作欄才會出現
+  if (window.fetchScenarioAnalysis && window.renderBudgetScenarios) {
+    fetchScenarioAnalysis().then(s => { if (s) renderBudgetScenarios(s); }).catch(() => {});
+  }
   populateWhatifRegions();
   window._optFcLoaded = false;
   window._optTrustLoaded = false;
@@ -262,7 +266,19 @@ async function loadOptForecast() {
     const d = await r.json();
     _populateForecastGroups(d.groups || []);
     renderForecastChart(d);
-    if (note) note.textContent = `${d.note}（方法：${d.method}）`;
+    // 趨勢建議標籤：比較預測末值 vs 歷史末值，給方向＋行動提示
+    if (note) {
+      const hist = d.history?.net_of_service || [], fc = d.forecast?.net_of_service || [];
+      let verdict = '';
+      if (hist.length && fc.length) {
+        const diff = fc[fc.length - 1] - hist[hist.length - 1];
+        const pct = hist[hist.length - 1] ? (diff / Math.abs(hist[hist.length - 1]) * 100) : 0;
+        verdict = diff < 0
+          ? `📉 趨勢向下（約 ${Math.round(Math.abs(pct))}%）→ 建議提高升級預算、優先補救此群。 `
+          : `📈 趨勢持平／向上 → 維持目前策略即可。 `;
+      }
+      note.innerHTML = `<b style="color:${(fc[fc.length-1]||0) < (hist[hist.length-1]||0) ? 'var(--danger)' : 'var(--success)'};">${verdict}</b>${d.note}（方法：${d.method}）`;
+    }
   } catch (e) { console.error('forecast', e); }
 }
 

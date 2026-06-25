@@ -86,7 +86,7 @@
           <div>
             <div class="panel-title">預算情境比較分析 (Budget Scenarios)
               <span class="roi-info" onclick="openRoiInfo('scenarios')">ⓘ</span></div>
-            <div class="panel-subtitle">比較不同物流預算下可挽回的罰金與最高 ROI；點任一列「套用並模擬」直接算出該救哪些訂單</div>
+            <div class="panel-subtitle">比較不同物流預算下可挽回的延遲罰金；「預估淨效益」＝避免罰金 − 升級成本（<b>不含商品收益</b>）。要「該救哪些訂單」請用下方升級計畫</div>
           </div>
           <span class="tag" style="background:var(--slate-lt);" id="scenarioCount">0 個情境</span>
         </div>
@@ -94,11 +94,11 @@
           <thead>
             <tr>
               <th>情境預算</th><th>可升級訂單數</th><th>預估升級花費</th>
-              <th>避免延遲罰金</th><th>預估淨效益 (ROI)</th><th>預算使用比例</th><th>決策動作</th>
+              <th>避免延遲罰金</th><th>預估淨效益 (避免罰金−升級成本)</th><th>預算使用比例</th>
             </tr>
           </thead>
           <tbody id="scenarioTableBody">
-            <tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">尚無情境數據</td></tr>
+            <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted)">尚無情境數據</td></tr>
           </tbody>
         </table>
         <div style="padding: 16px 24px; border-top: 1px solid var(--border); font-size:13px; color:var(--primary); font-weight:600;" id="scenarioRecommendation">—</div>
