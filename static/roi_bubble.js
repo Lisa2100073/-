@@ -119,11 +119,51 @@ function renderBubbleDrill(d, key) {
       },
       onClick: (evt, els) => {
         if (!els || !els.length) return;
-        const p = pts[els[0].index]._p;
-        if (p.order_id_hash && window.openExplainModal) openExplainModal(p.order_id_hash);
+        openDecisionCard(pts[els[0].index]._p);   // 價值×風險決策卡（不是純延遲原因）
       },
     },
   });
+}
+
+// 價值×風險「救不救」決策卡：權衡在上 → 延遲原因(LIME)在下 → 加入計畫
+async function openDecisionCard(p) {
+  if (!p || !p.order_id_hash) return;
+  const title = `訂單 ${p.id} · 救不救決策`;
+  if (window.openRoiInfo) openRoiInfo(null, title, '<div style="padding:10px 0;color:var(--muted);">載入中…</div>');
+  try {
+    const d = await fetch(`${API_BASE}/api/explain/${p.order_id_hash}`).then(r => r.json());
+    const pLate = (d.p_late != null) ? d.p_late : p.risk;
+    const upg = d.upgrade_cost || 0;
+    const nb = d.net_benefit || 0;            // 升級淨效益（救起來划不划算）
+    const value = p.value, epar = p.epar;
+    const highRisk = pLate >= 0.5;
+    const worth = nb > 0;
+    const verdict = !highRisk ? '🟢 延遲風險低 — 觀察即可'
+      : (worth ? '✅ 高在險且救起來划算 — 建議優先救' : '⚠️ 救起來不划算 — 可放/重議');
+    const vcolor = !highRisk ? '#15803d' : (worth ? '#15803d' : '#b91c1c');
+    const factors = (d.top_x_factors || []).slice(0, 4).map(f => `<li>${f.label || f.feature}：<span style="color:var(--muted);">${f.evidence || ''}</span></li>`).join('');
+    const html = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13px;margin-bottom:10px;">
+        <div>真價值：<b>${_fmtMoney(value)}</b></div><div>延遲機率：<b>${_fmtPct(pLate)}</b></div>
+        <div>在險利潤 EPAR：<b>${_fmtMoney(epar)}</b></div><div>升級成本：<b>${_fmtMoney(upg)}</b></div>
+      </div>
+      <div style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid var(--border);font-weight:700;color:${vcolor};margin-bottom:12px;">
+        ${verdict}<div style="font-weight:400;color:var(--muted);font-size:12px;margin-top:3px;">升級淨效益 ${_fmtMoney(nb)}（＝避免的延遲罰金 − 升級成本）</div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">若要救，為什麼會延遲（怎麼救的依據）：</div>
+      <ul style="font-size:12px;line-height:1.7;margin:0 0 14px 18px;">${factors || '<li>無因子資料</li>'}</ul>
+      <button onclick="if(window.addToPlan){addToPlan('${p.order_id_hash}','${p.id}',${epar || 0},${(epar || 0) - upg},${upg});} if(window.closeRoiInfo){closeRoiInfo();}"
+        style="padding:8px 16px;border:1px solid var(--success);color:var(--success);background:white;border-radius:6px;cursor:pointer;font-weight:700;">＋加入升級計畫</button>`;
+    if (window.openRoiInfo) openRoiInfo(null, title, html);
+  } catch (e) { if (window.openRoiInfo) openRoiInfo(null, title, '載入失敗：' + e.message); }
+}
+
+// 地圖↔泡泡聯動：點區域 → 泡泡以「區域」鑽取該區（只在風險訂單頁有泡泡時作用）
+function drillBubbleFromMap(region) {
+  if (!region || !document.getElementById('riskBubbleChart')) return;
+  _bubbleBy = 'region';
+  const sel = document.getElementById('bubbleBy'); if (sel) sel.value = 'region';
+  drillBubble(region);
 }
 
 function bubbleBackToOverview() { loadRiskBubble(); }
@@ -131,5 +171,7 @@ function resetBubbleZoom() { if (_riskBubbleChart && _riskBubbleChart.resetZoom)
 
 window.initRiskBubble = initRiskBubble;
 window.loadRiskBubble = loadRiskBubble;
+window.drillBubbleFromMap = drillBubbleFromMap;
+window.openDecisionCard = openDecisionCard;
 window.bubbleBackToOverview = bubbleBackToOverview;
 window.resetBubbleZoom = resetBubbleZoom;

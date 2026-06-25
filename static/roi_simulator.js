@@ -68,7 +68,37 @@ async function loadRoiSummary() {
     document.getElementById('roiErosion').textContent = _fmtMoney(d.service_erosion_total);
     document.getElementById('roiFpPct').textContent = _fmtPct(d.false_positive_value_pct);
     document.getElementById('roiEpar').textContent = _fmtMoney(d.epar_total);
+    renderRoiHeadline(d);
   } catch (e) { console.error('roi summary', e); }
+}
+
+// 親近化：一句白話重點摘要（一眼看懂現況，含好壞色塊）
+function renderRoiHeadline(d) {
+  const el = document.getElementById('roiHeadline');
+  if (!el) return;
+  const book = d.book_profit_total || 0, nos = d.net_of_service_total || 0;
+  const erosion = d.service_erosion_total || 0, epar = d.epar_total || 0;
+  const fp = d.false_positive_value_pct || 0;
+  const good = nos >= 0;
+  el.style.background = good ? '#f0fdf4' : '#fef2f2';
+  el.style.borderColor = good ? '#bbf7d0' : '#fecaca';
+  el.innerHTML = `${good ? '🟢' : '🔴'} 帳面看起來賺 <b>${_fmtMoney(book)}</b>，但扣掉延遲代價後<b>真正賺 ${_fmtMoney(nos)}</b>（延遲吃掉約 <b>${_fmtMoney(erosion)}</b>）。目前約 <b>${_fmtMoney(epar)}</b> 的利潤正暴露在延遲風險中；每 100 筆帳面賺錢的單，約有 <b>${Math.round(fp * 100)}</b> 筆其實是賠的。`;
+}
+
+// 老闆/高層唯讀建議卡：結論（訂單級數字）＋「為什麼→在險名單」。資料用 scenario-analysis 最佳情境（GET，viewer 可取）
+async function loadViewerReco() {
+  const body = document.getElementById('viewerRecoBody');
+  if (!body) return;
+  try {
+    const d = await fetchScenarioAnalysis();
+    const scs = (d && d.scenarios) || [];
+    if (!scs.length) { body.textContent = '目前無可用建議。'; return; }
+    const best = scs.reduce((b, s) => (s.expected_total_saving || 0) > (b.expected_total_saving || 0) ? s : b, scs[0]);
+    body.innerHTML = `在目前訂單中，<b>最划算的做法</b>是投入約 <b>${_fmtMoney(best.budget)}</b> 物流升級預算，可優先補救約 <b>${Number(best.selected_count || 0).toLocaleString()} 筆</b>高風險訂單，預估為公司<b style="color:#15803d;">省下淨額 ${_fmtMoney(best.expected_total_saving)}</b>。
+      <div style="margin-top:10px;">
+        <button onclick="document.getElementById('roiAtRiskBody')?.scrollIntoView({behavior:'smooth',block:'center'})" style="padding:6px 14px;font-size:12px;border:1px solid var(--primary);color:var(--primary);background:white;border-radius:6px;cursor:pointer;">為什麼？看「該優先救誰」名單 ↓</button>
+      </div>`;
+  } catch (e) { body.textContent = '建議載入失敗。'; console.error('viewer reco', e); }
 }
 
 function _populateOnce(selectId, values) {
@@ -105,11 +135,16 @@ function renderAtRisk(list) {
   document.getElementById('roiAtRiskCount').textContent = `${list.length} 筆`;
   const body = document.getElementById('roiAtRiskBody');
   if (!list.length) { body.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">無資料</td></tr>`; return; }
+  const _isMgr = ['manager', 'engineer'].includes(window.edisState?.currentRole);
   body.innerHTML = list.map(o => {
     const net = (o.net_epar != null) ? o.net_epar : o.epar;
-    const act = o.order_id_hash
+    const diagBtn = o.order_id_hash
       ? `<button onclick="openExplainModal('${o.order_id_hash}')" style="padding:3px 9px;font-size:11px;border:1px solid var(--primary);color:var(--primary);background:white;border-radius:6px;cursor:pointer;white-space:nowrap;">🔎 診斷</button>`
-      : '<span style="color:var(--muted);font-size:11px;">—</span>';
+      : '';
+    const planBtn = (_isMgr && o.order_id_hash)
+      ? ` <button onclick="addToPlan('${o.order_id_hash}','${o.id}',${o.epar || 0},${net},${o.upgrade_cost || 0})" style="padding:3px 9px;font-size:11px;border:1px solid var(--success);color:var(--success);background:white;border-radius:6px;cursor:pointer;white-space:nowrap;">＋計畫</button>`
+      : '';
+    const act = (diagBtn || planBtn) ? diagBtn + planBtn : '<span style="color:var(--muted);font-size:11px;">—</span>';
     return `
     <tr>
       <td><span class="order-id">${o.id}</span></td>
@@ -170,6 +205,8 @@ function initOptDecision() {
   syncRoiSimulatorRole();
   loadRoiSummary();
   loadRoiPortfolio();
+  loadViewerReco();          // 老闆唯讀建議卡（卡片可見性由角色控制）
+  renderPlan();              // 還原升級計畫（sessionStorage）
   populateWhatifRegions();
   window._optFcLoaded = false;
   window._optTrustLoaded = false;
@@ -310,6 +347,21 @@ async function runLeverage() {
 function syncRoiSimulatorRole() {
   const role = window.edisState?.currentRole || 'viewer';
   const isMgr = role === 'manager' || role === 'engineer';
+  // Viewer（老闆/高層）：隱藏操作型決策面板，改顯示唯讀建議卡
+  ['optSolverBlock', 'wfPanel', 'levPanel', 'planBoard'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', !isMgr);
+  });
+  const vr = document.getElementById('viewerReco');
+  if (vr) vr.classList.toggle('hidden', isMgr);   // viewer 顯示、manager 隱藏
+  // 乾淨老闆版：Viewer 收掉 A/B 軌、情境說明、罰金輸入、預算比較大表，只留 摘要→KPI→建議卡→在險名單→趨勢
+  ['scnRail', 'scnABanner', 'penaltyPanel', 'budgetScenarioPanel'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', !isMgr);
+  });
+  const _lay = document.querySelector('.opt-layout');
+  if (_lay) _lay.style.gridTemplateColumns = isMgr ? '236px 1fr' : '1fr';
+  if (!isMgr) { document.getElementById('scnA')?.classList.remove('hidden'); document.getElementById('scnB')?.classList.add('hidden'); }
   // 情境B 決策動作鎖（What-if 掃描 / 隱藏槓桿）：Manager 以上才可執行；Viewer 看得到面板但按鈕變鎖定框
   [['wfRunBtn', 'wfLockedBox'], ['levRunBtn', 'levLockedBox']].forEach(([btnId, lockId]) => {
     const b = document.getElementById(btnId), l = document.getElementById(lockId);
@@ -438,7 +490,75 @@ function renderWhatifHeatmap(d) {
   document.getElementById('wfHeatmap').innerHTML = html;
 }
 
+// ===== 升級計畫（閉環）：sessionStorage 累積 → 一鍵求解 → 客戶層視覺化 =====
+function _planGet() { try { return JSON.parse(sessionStorage.getItem('edis_plan') || '[]'); } catch (e) { return []; } }
+function _planSet(arr) { sessionStorage.setItem('edis_plan', JSON.stringify(arr)); }
+
+function addToPlan(hash, id, epar, netEpar, upgradeCost) {
+  const plan = _planGet();
+  if (plan.some(p => p.hash === hash)) { showToast('已在計畫中', 'info'); return; }
+  plan.push({ hash, id, epar: epar || 0, net_epar: netEpar || 0, upgrade_cost: upgradeCost || 0 });
+  _planSet(plan); renderPlan();
+  showToast(`已加入升級計畫（${plan.length} 筆）`, 'success');
+  document.getElementById('planBoard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function removeFromPlan(hash) { _planSet(_planGet().filter(p => p.hash !== hash)); renderPlan(); }
+function clearPlan() { _planSet([]); renderPlan(); document.getElementById('planResult')?.classList.add('hidden'); }
+
+function renderPlan() {
+  const plan = _planGet();
+  const cnt = document.getElementById('planCount'); if (cnt) cnt.textContent = `${plan.length} 筆`;
+  const sum = document.getElementById('planSummary');
+  const list = document.getElementById('planList');
+  if (!list) return;
+  if (!plan.length) { if (sum) sum.textContent = '尚未加入訂單。'; list.innerHTML = ''; return; }
+  const cost = plan.reduce((s, p) => s + (p.upgrade_cost || 0), 0);
+  const epar = plan.reduce((s, p) => s + (p.epar || 0), 0);
+  if (sum) sum.innerHTML = `已選 <b>${plan.length}</b> 筆 · 預估升級花費約 <b>${_fmtMoney(cost)}</b> · 涵蓋在險利潤 <b>${_fmtMoney(epar)}</b>（實際省下由求解計算）`;
+  list.innerHTML = plan.map(p => `<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;border:1px solid var(--border);border-radius:14px;padding:3px 8px;background:#f8fafc;"><span class="order-id">${p.id}</span><span onclick="removeFromPlan('${p.hash}')" style="cursor:pointer;color:var(--danger);font-weight:700;">×</span></span>`).join('');
+}
+
+async function solvePlan() {
+  const plan = _planGet();
+  if (!plan.length) { showToast('請先從在險名單加入訂單', 'info'); return; }
+  const btn = document.getElementById('planSolveBtn');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>求解中...'; }
+  try {
+    const res = await fetch(`${API_BASE}/api/roi/optimize`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ budget: 1e9, upgrade_cost: 80, delay_penalty: _roiPenalty(), risk_threshold: 0, order_ids: plan.map(p => p.hash) }),
+    });
+    if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail?.message || e.detail || `HTTP ${res.status}`); }
+    const d = await res.json();
+    document.getElementById('planResult').classList.remove('hidden');
+    const sel = d.selected_count ?? (d.selected_orders || []).length;
+    document.getElementById('planResultSummary').innerHTML = `在你計畫的 <b>${plan.length}</b> 筆中，建議實際升級 <b>${sel}</b> 筆，預估<b style="color:#15803d;">省下淨額 ${_fmtMoney(d.expected_total_saving || 0)}</b>（花費 ${_fmtMoney(d.total_cost || 0)}）。其餘救起來不划算、可放掉。`;
+    renderRollup(d.customer_rollup || []);
+  } catch (e) { showToast('求解失敗：' + e.message, 'error'); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = '一鍵求解計畫'; } }
+}
+
+// 客戶層效益視覺化（HTML 長條：誰省最多）
+function renderRollup(rows) {
+  const el = document.getElementById('planRollup');
+  if (!el) return;
+  if (!rows.length) { el.innerHTML = '<div style="font-size:12px;color:var(--muted);">此計畫無淨正效益客戶。</div>'; return; }
+  const max = Math.max(...rows.map(r => Math.abs(r.net_benefit || 0)), 1);
+  el.innerHTML = rows.slice(0, 10).map(r => {
+    const nb = r.net_benefit || 0, w = Math.round(Math.abs(nb) / max * 100);
+    const col = nb >= 0 ? 'var(--success)' : 'var(--danger)';
+    return `<div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;"><span><b>${r.customer}</b>（${r.orders} 單）</span><span style="color:${col};font-weight:700;">${_fmtMoney(nb)}</span></div>
+      <div style="height:8px;border-radius:4px;background:var(--slate-lt);margin-top:3px;overflow:hidden;"><div style="height:100%;width:${w}%;background:${col};"></div></div>
+    </div>`;
+  }).join('');
+}
+
 // 對外掛載
+window.addToPlan = addToPlan;
+window.removeFromPlan = removeFromPlan;
+window.clearPlan = clearPlan;
+window.solvePlan = solvePlan;
 window.loadRoiSimulator = loadRoiSimulator;
 window.loadRoiPortfolio = loadRoiPortfolio;
 window.onRoiPenaltyChange = onRoiPenaltyChange;
@@ -449,6 +569,7 @@ window.closeRoiInfo = closeRoiInfo;
 window.syncRoiSimulatorRole = syncRoiSimulatorRole;
 // 合併進最佳化調度頁的新函式
 window.initOptDecision = initOptDecision;
+window.loadViewerReco = loadViewerReco;
 window.showOptScenario = showOptScenario;
 window.loadOptForecast = loadOptForecast;
 window.runLeverage = runLeverage;

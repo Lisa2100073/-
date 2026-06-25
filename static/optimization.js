@@ -116,6 +116,8 @@ function renderBudgetScenarios(d) {
   }
   // 找出淨效益最高的情境，標「最佳」
   const bestIdx = scenarios.reduce((bi, s, i, a) => (s.expected_total_saving || 0) > (a[bi].expected_total_saving || 0) ? i : bi, 0);
+  const _role = window.edisState?.currentRole || 'viewer';
+  const _isMgr = _role === 'manager' || _role === 'engineer';   // Viewer 不顯示決策動作按鈕
   tbody.innerHTML = scenarios.map((s, i) => `
     <tr style="${i === bestIdx ? 'background:#f0fdf4;' : ''}">
       <td><span class="order-id">$${Math.round(s.budget).toLocaleString()}</span>${i === bestIdx ? ' <span class="tag" style="background:#dcfce7;color:#15803d;font-size:9px;">最佳</span>' : ''}</td>
@@ -124,7 +126,7 @@ function renderBudgetScenarios(d) {
       <td>$${Math.round(s.expected_total_penalty_avoided || 0).toLocaleString()}</td>
       <td style="font-weight:700;color:${(s.expected_total_saving || 0) >= 0 ? '#15803d' : '#b91c1c'}">$${Math.round(s.expected_total_saving || 0).toLocaleString()}</td>
       <td>${Number(s.budget_usage_pct || 0).toFixed(0)}%</td>
-      <td><button onclick="applyScenarioBudget(${Math.round(s.budget)})" style="padding:4px 10px;font-size:11px;border:1px solid var(--primary);color:var(--primary);background:white;border-radius:6px;cursor:pointer;white-space:nowrap;">套用並模擬</button></td>
+      <td>${_isMgr ? `<button onclick="applyScenarioBudget(${Math.round(s.budget)})" style="padding:4px 10px;font-size:11px;border:1px solid var(--primary);color:var(--primary);background:white;border-radius:6px;cursor:pointer;white-space:nowrap;">套用並模擬</button>` : '<span style="color:var(--muted);font-size:11px;">—</span>'}</td>
     </tr>
   `).join('');
 }

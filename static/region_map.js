@@ -268,6 +268,8 @@ async function initRegionMap(regionLookup) {
         });
         layer.on('click', function() {
           regionMap.fitBounds(this.getBounds(), { padding: [40, 40], maxZoom: 5 });
+          const rn = resolveRegion(this.feature);   // 聯動：點區域→泡泡以該區鑽取
+          if (rn && window.drillBubbleFromMap) drillBubbleFromMap(rn);
         });
       }
     }).addTo(regionMap);

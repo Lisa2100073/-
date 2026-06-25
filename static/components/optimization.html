@@ -25,7 +25,7 @@
 
 <div class="opt-layout">
   <!-- 左側：決策情境選單 -->
-  <div class="scn-rail">
+  <div class="scn-rail" id="scnRail">
     <div class="scn-card active" id="scnCardA" onclick="showOptScenario('A')">
       <span class="scn-tag" style="background:#dcfce7;color:#15803d;">情境 A · 已接單</span>
       <div class="scn-name">客戶風險補救</div>
@@ -43,12 +43,20 @@
   <div>
     <!-- ════════════════ 情境 A：已接單 · 客戶風險補救 ════════════════ -->
     <div id="scnA">
-      <div class="scn-banner" style="background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;">
+      <!-- Viewer（老闆/高層）唯讀建議卡：置頂，給結論＋為什麼 -->
+      <div class="panel hidden" id="viewerReco" style="margin-bottom:16px; border-left:5px solid var(--primary);">
+        <div style="padding:18px;">
+          <div style="font-size:13px; font-weight:800; color:var(--primary); margin-bottom:6px;">📋 系統建議（唯讀摘要）</div>
+          <div id="viewerRecoBody" style="font-size:14px; line-height:1.9; color:var(--text);">載入中…</div>
+        </div>
+      </div>
+
+      <div class="scn-banner" style="background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;" id="scnABanner">
         <b>情境 A：已接單 · 客戶風險補救</b> — 利潤用<b>帳載實際值</b>（誠實），延遲用模型預測。目標：在預算內把 ROI 最大化，先救「高價值且高延遲風險」的客戶。
       </div>
 
       <!-- SLA 罰金（重算真價值） -->
-      <div class="panel" style="margin-bottom:16px;">
+      <div class="panel" style="margin-bottom:16px;" id="penaltyPanel">
         <div style="padding:14px 20px; display:flex; align-items:center; gap:18px; flex-wrap:wrap;">
           <div style="display:flex; align-items:center; gap:10px;">
             <span class="field-label" style="margin:0;">每筆延遲罰金 (SLA Penalty $)
@@ -61,16 +69,19 @@
       </div>
 
       <!-- KPI -->
+      <!-- 一句白話重點摘要（親近化：一眼看懂現況） -->
+      <div id="roiHeadline" style="padding:14px 18px; border-radius:12px; background:#f8fafc; border:1px solid var(--border); font-size:14px; line-height:1.7; margin-bottom:16px; color:var(--text);">載入中…</div>
+
       <div style="display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:14px; margin-bottom:18px;" id="optKpiRow">
-        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">帳載利潤 (Book Profit)</div><div class="kpi-value" id="roiBookProfit">--</div><div class="kpi-foot">帳面看起來賺的</div></div></div>
-        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">真價值 (Net-of-Service) <span class="roi-info" onclick="openRoiInfo('nos')">ⓘ</span></div><div class="kpi-value" id="roiNetValue">--</div><div class="kpi-foot">扣掉延遲代價後</div></div></div>
-        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">被服務侵蝕 (Erosion)</div><div class="kpi-value" id="roiErosion" style="color:var(--danger);">--</div><div class="kpi-foot">延遲吃掉的金額</div></div></div>
-        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">假性賺錢比例 <span class="roi-info" onclick="openRoiInfo('fp')">ⓘ</span></div><div class="kpi-value" id="roiFpPct" style="color:var(--danger);">--</div><div class="kpi-foot">帳面賺/實際賠</div></div></div>
-        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">預期在險利潤 (EPAR) <span class="roi-info" onclick="openRoiInfo('epar')">ⓘ</span></div><div class="kpi-value" id="roiEpar">--</div><div class="kpi-foot">利潤×延遲機率</div></div></div>
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">帳面利潤</div><div class="kpi-value" id="roiBookProfit">--</div><div class="kpi-foot">帳面看起來賺的 (Book Profit)</div></div></div>
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">延遲後真正賺的 <span class="roi-info" onclick="openRoiInfo('nos')">ⓘ</span></div><div class="kpi-value" id="roiNetValue">--</div><div class="kpi-foot">扣掉延遲代價後 (真價值)</div></div></div>
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">延遲吃掉的錢</div><div class="kpi-value" id="roiErosion" style="color:var(--danger);">--</div><div class="kpi-foot">被延遲侵蝕的金額</div></div></div>
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">帳面賺其實賠的比例 <span class="roi-info" onclick="openRoiInfo('fp')">ⓘ</span></div><div class="kpi-value" id="roiFpPct" style="color:var(--danger);">--</div><div class="kpi-foot">帳面賺、實際賠</div></div></div>
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">在延遲風險中的利潤 <span class="roi-info" onclick="openRoiInfo('epar')">ⓘ</span></div><div class="kpi-value" id="roiEpar">--</div><div class="kpi-foot">利潤×延遲機率 (EPAR)</div></div></div>
       </div>
 
       <!-- 預算情境比較（組員既有） -->
-      <div class="panel" style="margin-bottom:18px;">
+      <div class="panel" style="margin-bottom:18px;" id="budgetScenarioPanel">
         <div class="panel-head">
           <div>
             <div class="panel-title">預算情境比較分析 (Budget Scenarios)
@@ -93,8 +104,8 @@
         <div style="padding: 16px 24px; border-top: 1px solid var(--border); font-size:13px; color:var(--primary); font-weight:600;" id="scenarioRecommendation">—</div>
       </div>
 
-      <!-- 調度試算 + 結果（組員既有 PuLP 求解：該救誰） -->
-      <div class="grid-2" style="margin-bottom:18px;">
+      <!-- 調度試算 + 結果（組員既有 PuLP 求解：該救誰；操作型，Manager 才顯示） -->
+      <div class="grid-2" style="margin-bottom:18px;" id="optSolverBlock">
         <div class="panel" style="height: fit-content;">
           <div class="panel-head">
             <div class="panel-title">調度預算試算參數</div>
@@ -190,6 +201,27 @@
         <div id="roiScatterNote" style="padding:8px 18px; font-size:11px; color:var(--muted); border-top:1px solid var(--border);"></div>
       </div>
 
+      <!-- 🆕 升級計畫（閉環：從在險名單加入 → 一鍵求解 → 視覺化）；Manager 專屬 -->
+      <div class="panel hidden" id="planBoard" style="margin-bottom:18px; border-left:5px solid var(--success);">
+        <div class="panel-head">
+          <div><div class="panel-title">🚑 升級計畫（該救誰）<span id="planCount" class="tag" style="background:#dcfce7;color:#15803d;margin-left:6px;">0 筆</span></div>
+            <div class="panel-subtitle">從上方在險名單按「＋加入計畫」累積要救的訂單，再一鍵求解最划算的處理方式</div></div>
+          <div style="display:flex; gap:8px;">
+            <button class="run-btn" id="planSolveBtn" onclick="solvePlan()" style="width:auto; padding:8px 16px;">一鍵求解計畫</button>
+            <button onclick="clearPlan()" style="padding:8px 12px; font-size:12px; border:1px solid var(--border); border-radius:6px; background:white; cursor:pointer;">清空</button>
+          </div>
+        </div>
+        <div style="padding:14px 18px;">
+          <div id="planSummary" style="font-size:13px; color:var(--muted); margin-bottom:10px;">尚未加入訂單。</div>
+          <div id="planList" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+          <div id="planResult" class="hidden" style="margin-top:14px; border-top:1px solid var(--border); padding-top:14px;">
+            <div id="planResultSummary" style="font-size:13px; margin-bottom:10px;"></div>
+            <div class="field-label">客戶層效益（誰省最多）</div>
+            <div id="planRollup" style="display:flex; flex-direction:column; gap:8px; margin-top:8px;"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- B1 帳戶前瞻 forecast -->
       <div class="panel">
         <div class="panel-head">
@@ -226,7 +258,7 @@
       </div>
 
       <!-- What-if 模擬器 -->
-      <div class="panel" style="margin-bottom:18px;">
+      <div class="panel" style="margin-bottom:18px;" id="wfPanel">
         <div class="panel-head">
           <div><div class="panel-title">What-if 模擬器 (折扣 × 運送)</div>
             <div class="panel-subtitle">掃描槓桿 → 帳載利潤估計 + 預測延遲 → 預期淨值；建議接單/婉拒與條件</div></div>
@@ -252,7 +284,7 @@
       </div>
 
       <!-- B2 隱藏槓桿分析 -->
-      <div class="panel" style="margin-bottom:18px;">
+      <div class="panel" style="margin-bottom:18px;" id="levPanel">
         <div class="panel-head">
           <div><div class="panel-title">隱藏槓桿分析 (Hidden Levers)
             <span class="roi-info" onclick="openRoiInfo('lever')">ⓘ</span></div>

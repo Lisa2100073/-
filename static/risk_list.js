@@ -23,7 +23,7 @@ async function loadFilteredRiskList() {
     
     window.edisState.totalRiskListCount = payload.count || 0;
     const countLabel = document.getElementById('riskListCount');
-    if (countLabel) countLabel.textContent = `共 ${window.edisState.totalRiskListCount} 筆`;
+    if (countLabel) countLabel.textContent = `共 ${window.edisState.totalRiskListCount} 項（品項級）`;
     
     const totalPages = Math.ceil(window.edisState.totalRiskListCount / window.edisState.limit) || 1;
     const pageIndicator = document.getElementById('riskListPageIndicator');

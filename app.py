@@ -219,6 +219,7 @@ class OptimizeRequest(BaseModel):
     upgrade_cost: float = 80.0
     delay_penalty: float = 250.0
     risk_threshold: float = 0.3
+    order_ids: Optional[list[str]] = None   # 若給定，只對這些訂單求解（升級計畫閉環）
 
 
 class LLMBriefRequest(OptimizeRequest):
@@ -3311,6 +3312,11 @@ def roi_optimize(
         raise HTTPException(status_code=500, detail="optimizer.py 載入失敗，請確認 core/ 目錄存在。")
 
     df = _load_decision_df()
+    if body.order_ids:   # 升級計畫閉環：只對選定訂單求解
+        _ids = set(str(x) for x in body.order_ids)
+        df = df[df["order_id_hash"].astype(str).isin(_ids)]
+        if df.empty:
+            raise HTTPException(status_code=400, detail="升級計畫中的訂單不在資料集內。")
     optimizer = ShippingOptimizer(
         budget=body.budget,
         upgrade_cost=body.upgrade_cost,

@@ -589,12 +589,21 @@ async function setRole(role) {
   if (optPageRunBtn) optPageRunBtn.classList.toggle('hidden', !isMOrEng);
   const optPageLockedBox = document.getElementById('optPageLockedBox');
   if (optPageLockedBox) optPageLockedBox.classList.toggle('hidden', isMOrEng);
-  // 情境B 決策動作鎖（What-if 掃描 / 隱藏槓桿）：即時切換角色時同步
-  [['wfRunBtn', 'wfLockedBox'], ['levRunBtn', 'levLockedBox']].forEach(([b, l]) => {
-    const btn = document.getElementById(b), lock = document.getElementById(l);
-    if (btn) btn.classList.toggle('hidden', !isMOrEng);
-    if (lock) lock.classList.toggle('hidden', isMOrEng);
+  // Viewer 親近化：直接隱藏「決策動作」整塊面板（求解/What-if/隱藏槓桿），不留鎖頭牆；Manager/Engineer 才顯示
+  ['optSolverBlock', 'wfPanel', 'levPanel', 'planBoard'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', !isMOrEng);
   });
+  const viewerReco = document.getElementById('viewerReco');
+  if (viewerReco) viewerReco.classList.toggle('hidden', isMOrEng);   // 唯讀建議卡：viewer 顯示、Manager 隱藏
+  // 乾淨老闆版：Viewer 收掉 A/B 軌、情境說明、罰金輸入、預算比較大表（對 Viewer 隱藏、Manager 顯示）
+  ['scnRail', 'scnABanner', 'penaltyPanel', 'budgetScenarioPanel'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', !isMOrEng);
+  });
+  const _optLayout = document.querySelector('.opt-layout');
+  if (_optLayout) _optLayout.style.gridTemplateColumns = isMOrEng ? '236px 1fr' : '1fr';
+  if (!isMOrEng) { document.getElementById('scnA')?.classList.remove('hidden'); document.getElementById('scnB')?.classList.add('hidden'); }
   // 風險訂單頁 Manager 專屬泡泡圖：即時切換角色時同步顯示
   const riskBubblePanel = document.getElementById('riskBubblePanel');
   if (riskBubblePanel) riskBubblePanel.classList.toggle('hidden', !isMOrEng);
