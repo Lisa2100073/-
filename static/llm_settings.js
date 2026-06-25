@@ -288,7 +288,7 @@ async function uploadPredictionCSV(input) {
     if (isLlmUpload) {
       const status = document.getElementById('aiUploadStatus');
       if (status) status.textContent = `${data.message} 目前介面已顯示上傳檔案的延遲預測。`;
-      appendAIMessage('assistant', `✅ ${data.message}\n目前系統已載入此批預測數據，您可以繼續向我詢問該批物流風險分析或調整預算執行最佳化！`);
+      appendAIMessage('assistant', `✅ ${data.message}\n📦 這批訂單的「延遲側」分析已就緒，可問我：「高風險訂單分布」「該升級誰、要多少預算」「某訂單為何會延遲」。\n⚠️ 收益／EPAR／真價值需要「已接單」的帳載利潤資料，新上傳的訂單不適用（收益無法誠實預測，只有延遲可預測）。`);
       const aiResetBtn = document.getElementById('aiResetPredictBtn');
       if (aiResetBtn) aiResetBtn.style.display = 'inline-flex';
     } else {

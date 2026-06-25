@@ -211,24 +211,5 @@
       </div>
     </div>
 
-    <!-- What-if Global Simulator -->
-    <div class="panel">
-      <div class="panel-head">
-        <div>
-          <div class="panel-title">⚙ What-if 全域決策模擬器（快速試算）</div>
-          <div class="panel-subtitle">完整的預算情境比較與「該救哪些訂單」請至「最佳化調度」頁；此處僅供快速感受成本影響</div>
-        </div>
-      </div>
-      <div class="opt-body" style="padding:20px;">
-        <div class="sim-slider-container">
-          <div class="sim-slider-header">
-            <span>單筆平均升級成本 ($)</span>
-            <span id="globalSimValue" style="color:var(--primary)">80</span>
-          </div>
-          <input type="range" min="30" max="200" step="5" value="80" oninput="runGlobalSimulation(this.value)" class="sim-slider">
-        </div>
-        <div id="globalSimResultNote" style="margin-top:12px; font-size:12px; color:var(--muted); line-height:1.5; padding:8px 10px; background:#fffbeb; border-radius:6px; border-left:3px solid var(--warning);">調整成本拉桿，系統將即時分析全域物流 SLA 的變動情境。</div>
-      </div>
-    </div>
   </div>
 </div>
