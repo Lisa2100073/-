@@ -289,6 +289,16 @@ async function uploadPredictionCSV(input) {
       const status = document.getElementById('aiUploadStatus');
       if (status) status.textContent = `${data.message} 目前介面已顯示上傳檔案的延遲預測。`;
       appendAIMessage('assistant', `✅ ${data.message}\n📦 這批訂單的「延遲側」分析已就緒，可問我：「高風險訂單分布」「該升級誰、要多少預算」「某訂單為何會延遲」。\n⚠️ 收益／EPAR／真價值需要「已接單」的帳載利潤資料，新上傳的訂單不適用（收益無法誠實預測，只有延遲可預測）。`);
+      if (data.session_id) sessionStorage.setItem('edis_session_id', data.session_id);   // 後續分析鎖定剛上傳那批
+      // 自動跑一次延遲側風險摘要（用剛上傳的資料）
+      appendAIMessage('system', '正在為這批訂單產生延遲風險摘要...');
+      try {
+        const br = await fetch(`${API_BASE}/api/llm/manager-brief`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ budget: 5000, upgrade_cost: 80, delay_penalty: 250, risk_threshold: window.edisState.threshold || 0.5, question: '這批訂單最高風險的分布與該優先升級誰' })
+        }).then(r => r.json());
+        if (br && br.brief_text) appendAIMessage('assistant', br.brief_text);
+      } catch (_) { /* 摘要失敗不阻斷上傳流程 */ }
       const aiResetBtn = document.getElementById('aiResetPredictBtn');
       if (aiResetBtn) aiResetBtn.style.display = 'inline-flex';
     } else {

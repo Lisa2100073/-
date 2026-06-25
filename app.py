@@ -3238,14 +3238,17 @@ async def roi_portfolio(
     shipping: Optional[str] = None,
     discount_band: Optional[str] = None,
     month: Optional[str] = None,
+    fp_only: bool = False,
     penalty: float = 250.0,
     max_points: int = 1500,
     x_role: Optional[str] = Header(default=None),
     authorization: Optional[str] = Header(default=None),
 ):
-    """真價值-風險散點 + 預期在險利潤(EPAR)名單；支援軸切換與 faceted 篩選（含月份）。"""
+    """真價值-風險散點 + 預期在險利潤(EPAR)名單；支援軸切換與 faceted 篩選（含月份、假性賺錢）。"""
     df = _apply_value_risk(_load_decision_df(), value_axis, risk_axis, max(0.0, float(penalty)))
     df = _filter_decision(df, segment, region, category, shipping, discount_band, month)
+    if fp_only:   # KPI「帳面賺其實賠」點擊 → 只看假性賺錢訂單
+        df = df[df["is_false_positive_value"] == 1]
     total = int(len(df))
 
     # 散點封頂取樣，避免巨量 payload 與前端卡頓（不是無效迴圈，是保護）

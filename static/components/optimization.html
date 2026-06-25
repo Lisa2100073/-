@@ -76,7 +76,7 @@
         <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">帳面利潤</div><div class="kpi-value" id="roiBookProfit">--</div><div class="kpi-foot">帳面看起來賺的 (Book Profit)</div></div></div>
         <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">延遲後真正賺的 <span class="roi-info" onclick="openRoiInfo('nos')">ⓘ</span></div><div class="kpi-value" id="roiNetValue">--</div><div class="kpi-foot">扣掉延遲代價後 (真價值)</div></div></div>
         <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">延遲吃掉的錢</div><div class="kpi-value" id="roiErosion" style="color:var(--danger);">--</div><div class="kpi-foot">被延遲侵蝕的金額</div></div></div>
-        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">帳面賺其實賠的比例 <span class="roi-info" onclick="openRoiInfo('fp')">ⓘ</span></div><div class="kpi-value" id="roiFpPct" style="color:var(--danger);">--</div><div class="kpi-foot">帳面賺、實際賠</div></div></div>
+        <div class="kpi-card" id="kpiFpCard" onclick="toggleFpFilter()" style="cursor:pointer;"><div class="kpi-info"><div class="kpi-label">帳面賺其實賠的比例 <span class="roi-info" onclick="openRoiInfo('fp');event.stopPropagation()">ⓘ</span></div><div class="kpi-value" id="roiFpPct" style="color:var(--danger);">--</div><div class="kpi-foot">點我只看假性賺錢訂單 ↓</div></div></div>
         <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">在延遲風險中的利潤 <span class="roi-info" onclick="openRoiInfo('epar')">ⓘ</span></div><div class="kpi-value" id="roiEpar">--</div><div class="kpi-foot">利潤×延遲機率 (EPAR)</div></div></div>
       </div>
 

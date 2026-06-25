@@ -121,6 +121,7 @@ async function loadRoiPortfolio() {
   if (region) qs.set('region', region);
   if (disc) qs.set('discount_band', disc);
   if (month) qs.set('month', month);
+  if (window._roiFpOnly) qs.set('fp_only', 'true');   // KPI 點擊：只看假性賺錢
 
   try {
     const d = await fetch(`${API_BASE}/api/roi/portfolio?${qs.toString()}`).then(r => r.json());
@@ -129,8 +130,17 @@ async function loadRoiPortfolio() {
     _populateOnce('roiMonthFilter', d.filters?.months || []);
     renderAtRisk(d.at_risk_list || []);
     const note = document.getElementById('roiScatterNote');
-    if (note) note.textContent = `符合篩選 ${d.total_filtered.toLocaleString()} 筆訂單；以下列出 EPAR 最高的前 ${(d.at_risk_list || []).length} 筆。`;
+    if (note) note.innerHTML = `符合篩選 ${d.total_filtered.toLocaleString()} 筆訂單；列出 EPAR 最高的前 ${(d.at_risk_list || []).length} 筆。`
+      + (window._roiFpOnly ? ` <b style="color:var(--danger);">（僅顯示假性賺錢：帳面賺、實際賠）</b> <a href="javascript:void(0)" onclick="toggleFpFilter()" style="color:var(--primary);">顯示全部</a>` : '');
   } catch (e) { console.error('roi portfolio', e); }
+}
+
+// KPI「帳面賺其實賠的比例」點擊 → 切換只看假性賺錢訂單
+function toggleFpFilter() {
+  window._roiFpOnly = !window._roiFpOnly;
+  const card = document.getElementById('kpiFpCard');
+  if (card) card.style.boxShadow = window._roiFpOnly ? 'inset 0 0 0 2px var(--danger)' : '';
+  loadRoiPortfolio();
 }
 
 function renderAtRisk(list) {
@@ -580,6 +590,7 @@ window.solvePlan = solvePlan;
 window.loadRoiSimulator = loadRoiSimulator;
 window.loadRoiPortfolio = loadRoiPortfolio;
 window.onRoiPenaltyChange = onRoiPenaltyChange;
+window.toggleFpFilter = toggleFpFilter;
 window.runRoiOptimize = runRoiOptimize;
 window.runWhatif = runWhatif;
 window.openRoiInfo = openRoiInfo;
