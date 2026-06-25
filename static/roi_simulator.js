@@ -82,16 +82,19 @@ async function loadRoiPortfolio() {
   const seg = document.getElementById('roiSegFilter').value;
   const region = document.getElementById('roiRegionFilter').value;
   const disc = document.getElementById('roiDiscFilter').value;
+  const month = document.getElementById('roiMonthFilter')?.value || '';
   // 散點已移除；只取 at_risk_list（後端用 value_axis/risk_axis 預設值即可），max_points 設小以減 payload
   const qs = new URLSearchParams({ penalty: _roiPenalty(), max_points: 1 });
   if (seg) qs.set('segment', seg);
   if (region) qs.set('region', region);
   if (disc) qs.set('discount_band', disc);
+  if (month) qs.set('month', month);
 
   try {
     const d = await fetch(`${API_BASE}/api/roi/portfolio?${qs.toString()}`).then(r => r.json());
     _populateOnce('roiSegFilter', d.filters?.segments || []);
     _populateOnce('roiRegionFilter', d.filters?.regions || []);
+    _populateOnce('roiMonthFilter', d.filters?.months || []);
     renderAtRisk(d.at_risk_list || []);
     const note = document.getElementById('roiScatterNote');
     if (note) note.textContent = `符合篩選 ${d.total_filtered.toLocaleString()} 筆訂單；以下列出 EPAR 最高的前 ${(d.at_risk_list || []).length} 筆。`;

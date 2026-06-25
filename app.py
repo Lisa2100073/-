@@ -168,6 +168,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# 前端靜態檔一律 no-cache（強制瀏覽器每次重新驗證）→ 改 .js/.html 後重整即生效，免硬重整
+@app.middleware("http")
+async def _no_cache_static(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
 # 掛載靜態檔案（前端 Dashboard）
 static_dir = BASE_DIR / "static"
 if static_dir.exists():
@@ -3025,7 +3034,7 @@ def _apply_value_risk(df: pd.DataFrame, value_axis: str, risk_axis: str, penalty
     return df
 
 
-def _filter_decision(df: pd.DataFrame, segment, region, category, shipping, discount_band) -> pd.DataFrame:
+def _filter_decision(df: pd.DataFrame, segment, region, category, shipping, discount_band, month=None) -> pd.DataFrame:
     if segment:
         df = df[df["customer_segment"] == segment]
     if region:
@@ -3040,7 +3049,16 @@ def _filter_decision(df: pd.DataFrame, segment, region, category, shipping, disc
         df = df[(df["discount_rate"] >= 0.10) & (df["discount_rate"] < 0.25)]
     elif discount_band == "high":
         df = df[df["discount_rate"] >= 0.25]
+    if month:
+        _mm = pd.to_datetime(df["order_date"], errors="coerce").dt.to_period("M").astype(str)
+        df = df[_mm == month]
     return df
+
+
+def _avail_months(df: pd.DataFrame) -> list:
+    """決策資料集可用月份（YYYY-MM，升冪），供月份篩選下拉。"""
+    m = pd.to_datetime(df["order_date"], errors="coerce").dt.to_period("M").astype(str)
+    return sorted([x for x in m.dropna().unique().tolist() if x != "NaT"])
 
 
 def _forecast_series(values, horizon: int = 1, season_period: int = 0) -> dict:
@@ -3218,14 +3236,15 @@ async def roi_portfolio(
     category: Optional[str] = None,
     shipping: Optional[str] = None,
     discount_band: Optional[str] = None,
+    month: Optional[str] = None,
     penalty: float = 250.0,
     max_points: int = 1500,
     x_role: Optional[str] = Header(default=None),
     authorization: Optional[str] = Header(default=None),
 ):
-    """真價值-風險散點 + 預期在險利潤(EPAR)名單；支援軸切換與 faceted 篩選。"""
+    """真價值-風險散點 + 預期在險利潤(EPAR)名單；支援軸切換與 faceted 篩選（含月份）。"""
     df = _apply_value_risk(_load_decision_df(), value_axis, risk_axis, max(0.0, float(penalty)))
-    df = _filter_decision(df, segment, region, category, shipping, discount_band)
+    df = _filter_decision(df, segment, region, category, shipping, discount_band, month)
     total = int(len(df))
 
     # 散點封頂取樣，避免巨量 payload 與前端卡頓（不是無效迴圈，是保護）
@@ -3274,6 +3293,7 @@ async def roi_portfolio(
         "filters": {
             "segments": sorted(_load_decision_df()["customer_segment"].dropna().unique().tolist()),
             "regions": sorted(_load_decision_df()["order_region"].dropna().unique().tolist()),
+            "months": _avail_months(_load_decision_df()),
         },
     }
 

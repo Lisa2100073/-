@@ -219,31 +219,16 @@ class ShippingOptimizer:
         if "upgrade_cost" in df.columns and (df["upgrade_cost"] != 80.0).any():
             df["upgrade_cost"] = (df["upgrade_cost"] * ratio).round(2)
         else:
-            # 實作 SSOT Rate Card 動態運費計費
-            shipping_base_costs = {
-                "Standard Class": 50.0,
-                "Second Class": 80.0,
-                "First Class": 120.0,
-                "Same Day": 180.0,
-            }
-            region_multipliers = {
-                "Western Europe": 1.1,
-                "Central America": 0.9,
-                "South America": 0.95,
-                "Northern Europe": 1.25,
-                "Eastern Europe": 1.05,
-                "North America": 1.15,
-                "East Asia": 1.2,
-                "Oceania": 1.3,
-            }
-            def get_dynamic_upgrade_cost(row):
-                mode = row.get("shipping_mode", "Standard Class")
-                region = row.get("order_region", "Unknown")
-                base = shipping_base_costs.get(mode, 80.0)
-                mult = region_multipliers.get(region, 1.0)
-                return round(base * mult * ratio, 2)
-                
-            df["upgrade_cost"] = df.apply(get_dynamic_upgrade_cost, axis=1)
+            # 共用 SSOT Rate Card（核心係數見 core/rate_card.py）
+            from rate_card import dynamic_upgrade_cost
+            df["upgrade_cost"] = df.apply(
+                lambda row: dynamic_upgrade_cost(
+                    row.get("shipping_mode", "Standard Class"),
+                    row.get("order_region", "Unknown"),
+                    ratio,
+                ),
+                axis=1,
+            )
         if "order_id_hash" in df.columns:
             before = len(df)
             df = (
