@@ -230,7 +230,7 @@ function showRetrainStep() {
   }
   cbEl.innerHTML = window.edisState.diagCurrentFactors.map((f, i) => `
     <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
-      <input type="checkbox" name="retrainFeature" value="${f.feature}" ${i < 2 ? 'checked' : ''} style="accent-color:var(--navy);">
+      <input type="checkbox" name="retrainFeature" value="${f.feature}" style="accent-color:var(--navy);">
       <span style="flex:1;">${f.feature}</span>
       <span style="font-size:11px;color:${f.direction==='raises risk'?'#e07b54':'#437096'};">${f.direction==='raises risk'?'↑ 高風險貢獻':'↓ 低風險貢獻'}</span>
     </label>`).join('');

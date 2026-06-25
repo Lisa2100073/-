@@ -3716,11 +3716,11 @@ def roi_leverage(
     # 各槓桿候選值（封頂 6 個，總評估 ≤ 1 + 4×6）
     mode_cands = list(dict.fromkeys([str(m) for m in (body.mode_grid or [])])) or \
         ["Standard Class", "Second Class", "First Class", "Same Day"]
+    # 只放「賣方真正可控」的槓桿：折扣/運送/承諾天數。數量由客戶決定、非可控，故不列入。
     levers = {
         "discount_rate": ("折扣率", [0.0, 0.05, 0.10, 0.15, 0.20, 0.25]),
         "shipping_mode": ("運送方式", mode_cands[:6]),
         "days_for_shipment": ("預計天數", [1, 2, 3, 4, 5, 6]),
-        "order_item_quantity": ("數量", [1, 2, 3, 5, 8]),
     }
 
     results = []

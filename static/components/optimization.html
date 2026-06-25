@@ -302,16 +302,16 @@
       <!-- 預測-vs-實際 校準 trust map -->
       <div class="panel">
         <div class="panel-head">
-          <div><div class="panel-title">預測-vs-實際 校準 (Trust Map)</div>
+          <div><div class="panel-title">預測-vs-實際 校準 (Trust Map) <span class="roi-info" onclick="openRoiInfo('trust')">ⓘ</span></div>
             <div class="panel-subtitle">用「樣本外」測試集背書預測可信度。點群組看說明</div></div>
         </div>
         <div class="grid-2" style="align-items:start; padding:18px; gap:18px;">
           <div>
-            <div class="field-label">延遲模型可信度（AUC，越高越準）</div>
+            <div class="field-label">延遲模型可信度（AUC，越高越準）<span class="roi-info" onclick="openRoiInfo('trustAuc')">ⓘ</span></div>
             <div id="trustDelay" style="display:flex; flex-direction:column; gap:8px; margin-top:8px;"></div>
           </div>
           <div>
-            <div class="field-label">收益模型可信度（R²，越高越準）</div>
+            <div class="field-label">收益模型可信度（R²）<span class="roi-info" onclick="openRoiInfo('trustR2')" style="background:#fef2f2;color:#b91c1c;">ⓘ</span> <span style="font-size:10px;color:var(--danger);">R² 高來自 margin 恆等式，非真預測</span></div>
             <div id="trustProfit" style="display:flex; flex-direction:column; gap:8px; margin-top:8px;"></div>
           </div>
         </div>

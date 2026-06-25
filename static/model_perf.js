@@ -32,20 +32,8 @@ async function loadModelPerformance() {
       document.getElementById('cm-tp').innerHTML = `${tp.toLocaleString()}<br><span style="font-size:9px;color:var(--muted);font-weight:400;">True Positives</span>`;
     }
     
-    // 延遲關鍵因素分析（特徵重要性長條圖）改由 loadDelayFeatureImportance() 渲染 featureImportanceList。
-    // 此處僅依 /api/metrics 的 feature_importance 動態生成「手動排除重訓」的特徵複選框。
-    if (d.feature_importance) {
-      const items = Object.entries(d.feature_importance).sort((a,b) => b[1] - a[1]);
-      const manualFeatList = document.getElementById('manualRetrainFeatureList');
-      if (manualFeatList) {
-        manualFeatList.innerHTML = items.map(([feat, val]) => `
-          <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg);">
-            <input type="checkbox" name="manualRetrainFeature" value="${feat}" style="accent-color:var(--primary);">
-            <span style="flex:1; text-align:left;">${feat}</span>
-          </label>
-        `).join('');
-      }
-    }
+    // 特徵重要性長條圖 + 「手動排除重訓」複選框，皆改由 loadDelayFeatureImportance()
+    // 用 /api/delay/feature-importance（真實 XGBoost 學習權重）生成；不再依賴 /api/metrics 的 feature_importance（其為 None）。
 
     // 載入預測誤差清單 (供工程師進行模型診斷分析)
     const errorsRes = await fetch(`${API_BASE}/api/predict?limit=250&threshold=${window.edisState.threshold}&error_only=true`).then(r => r.json());
@@ -371,6 +359,18 @@ async function loadDelayFeatureImportance() {
       </div>
       <div style="font-size:10px; color:var(--muted); line-height:1.5; margin-top:4px;">${d.note || ''}</div>
     `;
+
+    // 用真實學習權重生成「手動排除重訓」複選框：依權重排序、全部可選、不寫死預設、已移除的特徵不列入
+    const mf = document.getElementById('manualRetrainFeatureList');
+    if (mf) {
+      const selectable = feats.filter(f => f.category !== 'dropped');
+      mf.innerHTML = selectable.map(f => `
+        <label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg);">
+          <input type="checkbox" name="manualRetrainFeature" value="${f.feature}" style="accent-color:var(--primary);">
+          <span style="flex:1; text-align:left;" title="${f.feature}">${f.label}</span>
+          <span style="font-size:11px; color:var(--muted); font-family:'DM Mono',monospace;">${f.weight.toFixed(1)}%</span>
+        </label>`).join('');
+    }
   } catch (e) {
     el.innerHTML = `<div style="color:var(--danger); font-size:12px;">特徵重要性載入失敗：${e.message}</div>`;
   }
