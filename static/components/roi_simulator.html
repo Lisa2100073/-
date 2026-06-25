@@ -2,6 +2,10 @@
   .roi-select{padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:white;font-size:12px;color:var(--text);cursor:pointer;font-family:inherit;}
   .roi-info{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:var(--slate-lt);color:var(--muted);font-size:10px;cursor:pointer;margin-left:3px;font-style:normal;}
   .roi-info:hover{background:var(--primary);color:white;}
+  /* KPI 卡片對齊 Dashboard：文字包在 .kpi-info 垂直堆疊，避免大數字把註解擠成直線 */
+  #roiKpiRow .kpi-card{align-items:flex-start;padding:18px;}
+  #roiKpiRow .kpi-value{font-size:23px;white-space:nowrap;font-variant-numeric:tabular-nums;}
+  #roiKpiRow .kpi-foot{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.4;}
 </style>
 <div class="page-header">
   <h1 class="page-title">最佳化ROI模擬器 (ROI Simulator)</h1>
@@ -23,56 +27,35 @@
 
 <!-- A. KPI -->
 <div style="display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:14px; margin-bottom:18px;" id="roiKpiRow">
-  <div class="kpi-card"><div class="kpi-label">帳載利潤 (Book Profit)</div><div class="kpi-value" id="roiBookProfit">--</div><div class="kpi-foot">帳面看起來賺的</div></div>
-  <div class="kpi-card"><div class="kpi-label">真價值 (Net-of-Service) <span class="roi-info" onclick="openRoiInfo('nos')">ⓘ</span></div><div class="kpi-value" id="roiNetValue">--</div><div class="kpi-foot">扣掉延遲代價後</div></div>
-  <div class="kpi-card"><div class="kpi-label">被服務侵蝕 (Erosion)</div><div class="kpi-value" id="roiErosion" style="color:var(--danger);">--</div><div class="kpi-foot">延遲吃掉的金額</div></div>
-  <div class="kpi-card"><div class="kpi-label">假性賺錢比例 <span class="roi-info" onclick="openRoiInfo('fp')">ⓘ</span></div><div class="kpi-value" id="roiFpPct" style="color:var(--danger);">--</div><div class="kpi-foot">帳面賺/實際賠</div></div>
-  <div class="kpi-card"><div class="kpi-label">預期在險利潤 (EPAR) <span class="roi-info" onclick="openRoiInfo('epar')">ⓘ</span></div><div class="kpi-value" id="roiEpar">--</div><div class="kpi-foot">利潤×延遲機率</div></div>
+  <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">帳載利潤 (Book Profit)</div><div class="kpi-value" id="roiBookProfit">--</div><div class="kpi-foot">帳面看起來賺的</div></div></div>
+  <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">真價值 (Net-of-Service) <span class="roi-info" onclick="openRoiInfo('nos')">ⓘ</span></div><div class="kpi-value" id="roiNetValue">--</div><div class="kpi-foot">扣掉延遲代價後</div></div></div>
+  <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">被服務侵蝕 (Erosion)</div><div class="kpi-value" id="roiErosion" style="color:var(--danger);">--</div><div class="kpi-foot">延遲吃掉的金額</div></div></div>
+  <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">假性賺錢比例 <span class="roi-info" onclick="openRoiInfo('fp')">ⓘ</span></div><div class="kpi-value" id="roiFpPct" style="color:var(--danger);">--</div><div class="kpi-foot">帳面賺/實際賠</div></div></div>
+  <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">預期在險利潤 (EPAR) <span class="roi-info" onclick="openRoiInfo('epar')">ⓘ</span></div><div class="kpi-value" id="roiEpar">--</div><div class="kpi-foot">利潤×延遲機率</div></div></div>
 </div>
 
-<!-- B. 真價值-風險散點 + 在險名單 -->
-<div class="grid-2" style="align-items:start; margin-bottom:18px;">
-  <div class="panel">
-    <div class="panel-head">
-      <div><div class="panel-title">真價值 — 風險散點 (Value × Risk)</div>
-        <div class="panel-subtitle">每點一筆訂單；紅點＝假性賺錢。點擊任一點看明細</div></div>
-    </div>
-    <div style="padding:14px 18px; display:flex; gap:10px; flex-wrap:wrap; border-bottom:1px solid var(--border);">
-      <select class="roi-select" id="roiValueAxis" onchange="loadRoiPortfolio()">
-        <option value="net_of_service">價值軸：真價值 Net-of-Service</option>
-        <option value="profit_actual">價值軸：帳載利潤 Book Profit</option>
-      </select>
-      <select class="roi-select" id="roiRiskAxis" onchange="loadRoiPortfolio()">
-        <option value="p_late">風險軸：延遲機率 P(late)</option>
-        <option value="true_label">風險軸：實際延遲 (0/1)</option>
-      </select>
-      <select class="roi-select" id="roiSegFilter" onchange="loadRoiPortfolio()"><option value="">全部客群</option></select>
-      <select class="roi-select" id="roiRegionFilter" onchange="loadRoiPortfolio()"><option value="">全部區域</option></select>
-      <select class="roi-select" id="roiDiscFilter" onchange="loadRoiPortfolio()">
-        <option value="">全部折扣</option><option value="low">折扣 &lt;10%</option>
-        <option value="mid">折扣 10–25%</option><option value="high">折扣 &gt;25%</option>
-      </select>
-    </div>
-    <div style="padding:16px; position:relative; height:340px;">
-      <canvas id="roiScatter"></canvas>
-      <div id="roiScatterFallback" style="display:none; color:var(--muted); font-size:13px; text-align:center; padding-top:40px;"></div>
-    </div>
-    <div id="roiScatterNote" style="padding:8px 18px; font-size:11px; color:var(--muted); border-top:1px solid var(--border);"></div>
+<!-- B. 預期在險利潤名單（該優先救誰）— 取代不直觀的散點 -->
+<div class="panel" style="margin-bottom:18px;">
+  <div class="panel-head">
+    <div><div class="panel-title">預期在險利潤名單 (At-Risk by EPAR)</div>
+      <div class="panel-subtitle">最該優先處理的訂單：利潤高且延遲機率高（EPAR = 帳載利潤 × P(late)），依 EPAR 由高到低</div></div>
+    <span class="tag" id="roiAtRiskCount">0 筆</span>
   </div>
-
-  <div class="panel">
-    <div class="panel-head">
-      <div><div class="panel-title">預期在險利潤名單 (At-Risk by EPAR)</div>
-        <div class="panel-subtitle">最該優先處理的訂單（利潤高且延遲機率高）</div></div>
-      <span class="tag" id="roiAtRiskCount">0 筆</span>
-    </div>
-    <div class="table-scroll" style="max-height:380px;">
-      <table class="risk-table">
-        <thead><tr><th>訂單</th><th>EPAR</th><th>帳載利潤</th><th>P(late)</th><th>客群</th></tr></thead>
-        <tbody id="roiAtRiskBody"><tr><td colspan="5" style="text-align:center;padding:24px;color:var(--muted)">載入中...</td></tr></tbody>
-      </table>
-    </div>
+  <div style="padding:14px 18px; display:flex; gap:10px; flex-wrap:wrap; border-bottom:1px solid var(--border);">
+    <select class="roi-select" id="roiSegFilter" onchange="loadRoiPortfolio()"><option value="">全部客群</option></select>
+    <select class="roi-select" id="roiRegionFilter" onchange="loadRoiPortfolio()"><option value="">全部區域</option></select>
+    <select class="roi-select" id="roiDiscFilter" onchange="loadRoiPortfolio()">
+      <option value="">全部折扣</option><option value="low">折扣 &lt;10%</option>
+      <option value="mid">折扣 10–25%</option><option value="high">折扣 &gt;25%</option>
+    </select>
   </div>
+  <div class="table-scroll" style="max-height:440px;">
+    <table class="risk-table">
+      <thead><tr><th>訂單</th><th>EPAR</th><th>帳載利潤</th><th>P(late)</th><th>客群</th></tr></thead>
+      <tbody id="roiAtRiskBody"><tr><td colspan="5" style="text-align:center;padding:24px;color:var(--muted)">載入中...</td></tr></tbody>
+    </table>
+  </div>
+  <div id="roiScatterNote" style="padding:8px 18px; font-size:11px; color:var(--muted); border-top:1px solid var(--border);"></div>
 </div>
 
 <!-- C. ROI 最佳化（Manager） -->

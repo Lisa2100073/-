@@ -111,20 +111,39 @@ function renderBudgetScenarios(d) {
   const tbody = document.getElementById('scenarioTableBody');
   if (!tbody) return;
   if (!scenarios.length) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted);font-size:13px">尚無情境資料</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted);font-size:13px">尚無情境資料</td></tr>`;
     return;
   }
-  tbody.innerHTML = scenarios.map(s => `
-    <tr>
-      <td><span class="order-id">$${Math.round(s.budget).toLocaleString()}</span></td>
+  // 找出淨效益最高的情境，標「最佳」
+  const bestIdx = scenarios.reduce((bi, s, i, a) => (s.expected_total_saving || 0) > (a[bi].expected_total_saving || 0) ? i : bi, 0);
+  tbody.innerHTML = scenarios.map((s, i) => `
+    <tr style="${i === bestIdx ? 'background:#f0fdf4;' : ''}">
+      <td><span class="order-id">$${Math.round(s.budget).toLocaleString()}</span>${i === bestIdx ? ' <span class="tag" style="background:#dcfce7;color:#15803d;font-size:9px;">最佳</span>' : ''}</td>
       <td>${Number(s.selected_count || 0).toLocaleString()} 筆</td>
       <td>$${Math.round(s.total_cost || 0).toLocaleString()}</td>
       <td>$${Math.round(s.expected_total_penalty_avoided || 0).toLocaleString()}</td>
       <td style="font-weight:700;color:${(s.expected_total_saving || 0) >= 0 ? '#15803d' : '#b91c1c'}">$${Math.round(s.expected_total_saving || 0).toLocaleString()}</td>
       <td>${Number(s.budget_usage_pct || 0).toFixed(0)}%</td>
+      <td><button onclick="applyScenarioBudget(${Math.round(s.budget)})" style="padding:4px 10px;font-size:11px;border:1px solid var(--primary);color:var(--primary);background:white;border-radius:6px;cursor:pointer;white-space:nowrap;">套用並模擬</button></td>
     </tr>
   `).join('');
 }
+
+// 決策動作模擬：點情境列 → 帶入該預算到下方求解器，Manager/Engineer 直接跑「該救哪些訂單」
+function applyScenarioBudget(budget) {
+  const inp = document.getElementById('optPageBudgetInput');
+  if (inp) inp.value = budget;
+  const runBtn = document.getElementById('optPageRunBtn');
+  const panel = document.getElementById('optPageResultPlaceholder') || inp;
+  if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (runBtn && !runBtn.classList.contains('hidden')) {
+    if (window.runPageOptimize) runPageOptimize();
+    if (window.showToast) showToast(`已套用預算 $${budget.toLocaleString()} 並求解，下方顯示該救哪些訂單。`, 'success');
+  } else {
+    if (window.showToast) showToast(`已帶入預算 $${budget.toLocaleString()}，需 Manager 權限才能執行求解。`, 'info');
+  }
+}
+window.applyScenarioBudget = applyScenarioBudget;
 
 function renderManagerAnalysis(boxId, textId, factorsId, analysis) {
   const box = document.getElementById(boxId);

@@ -8,6 +8,7 @@ async function loadModelPerformance() {
 
   if (window.loadDeterioration) loadDeterioration();
   if (window.loadLeakageAudit) loadLeakageAudit();
+  loadDelayFeatureImportance();
 
   try {
     const d = await fetchMetrics();
@@ -31,28 +32,10 @@ async function loadModelPerformance() {
       document.getElementById('cm-tp').innerHTML = `${tp.toLocaleString()}<br><span style="font-size:9px;color:var(--muted);font-weight:400;">True Positives</span>`;
     }
     
-    // 繪製 XGBoost 特徵重要性
-    if (d.feature_importance && featList) {
+    // 延遲關鍵因素分析（特徵重要性長條圖）改由 loadDelayFeatureImportance() 渲染 featureImportanceList。
+    // 此處僅依 /api/metrics 的 feature_importance 動態生成「手動排除重訓」的特徵複選框。
+    if (d.feature_importance) {
       const items = Object.entries(d.feature_importance).sort((a,b) => b[1] - a[1]);
-      const maxVal = Math.max(...items.map(i => i[1])) || 1.0;
-      
-      featList.innerHTML = items.map(([feat, val]) => {
-        const pct = (val * 100).toFixed(1);
-        const barWidth = (val / maxVal * 100).toFixed(0);
-        return `
-          <div>
-            <div style="display:flex; justify-content:space-between; font-size:11.5px; margin-bottom:4px; font-family:'DM Mono',monospace;">
-              <span>${feat}</span>
-              <span style="font-weight:600; color:var(--primary);">${pct}%</span>
-            </div>
-            <div style="height:12px; width:100%; background:var(--slate-lt); border-radius:6px; overflow:hidden;">
-              <div style="height:100%; width:${barWidth}%; background:linear-gradient(90deg, var(--primary-lt), var(--primary)); border-radius:6px; transition: width 1s ease;"></div>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      // 動態生成手動排除重訓的特徵複選框
       const manualFeatList = document.getElementById('manualRetrainFeatureList');
       if (manualFeatList) {
         manualFeatList.innerHTML = items.map(([feat, val]) => `
@@ -62,8 +45,6 @@ async function loadModelPerformance() {
           </label>
         `).join('');
       }
-    } else if (featList) {
-      featList.innerHTML = '<div style="color:var(--muted); font-size:12px;">無特徵重要性數據</div>';
     }
 
     // 載入預測誤差清單 (供工程師進行模型診斷分析)
@@ -318,6 +299,84 @@ async function discardNewModel() {
   showToast('已捨棄新模型，保留現有模型。', 'info');
   if (btn) { btn.disabled = false; btn.textContent = '✗ 捨棄新模型'; }
 }
+
+// ==========================================
+// 延遲關鍵因素分析：彩色水平長條圖 (純 HTML/CSS)
+// 來源：/api/delay/feature-importance（XGBoost feature_importances_，正規化為 %）
+// ==========================================
+const _FI_CATEGORY = {
+  controllable:     { fill: '#15803d', soft: 'rgba(16,185,129,0.14)', name: '可控變數' },
+  customer_context: { fill: 'var(--primary)', soft: 'rgba(67,112,150,0.14)', name: '客群/區域脈絡' },
+  order_numeric:    { fill: '#7c3aed', soft: 'rgba(124,58,237,0.12)', name: '訂單數值' },
+  dropped:          { fill: '#94a3b8', soft: 'rgba(148,163,184,0.14)', name: '已移除特徵' },
+};
+
+async function loadDelayFeatureImportance() {
+  const el = document.getElementById('featureImportanceList');
+  if (!el) return;
+  el.innerHTML = '<div style="color:var(--muted); font-size:12px;">正在載入特徵數據...</div>';
+
+  try {
+    const base = (typeof API_BASE !== 'undefined') ? API_BASE : '';
+    const d = await fetch(`${base}/api/delay/feature-importance`).then(r => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+
+    const feats = d.features || [];
+    if (!feats.length) {
+      el.innerHTML = '<div style="color:var(--muted); font-size:12px;">無特徵重要性數據</div>';
+      return;
+    }
+
+    // 以最大非零權重作為長條滿格基準，讓對比更明顯
+    const maxW = Math.max(...feats.map(f => f.weight), 0.0001);
+
+    const bars = feats.map(f => {
+      const cat = _FI_CATEGORY[f.category] || _FI_CATEGORY.order_numeric;
+      const isDropped = f.category === 'dropped';
+      const barW = isDropped ? 100 : Math.max(2, (f.weight / maxW) * 100);
+      const star = f.is_filter_axis ? '<span title="ROI 名單的篩選維度" style="color:#f59e0b;">⭐</span> ' : '';
+      const labelStyle = isDropped
+        ? 'text-decoration:line-through; color:var(--muted);'
+        : 'color:var(--text);';
+      const labelText = isDropped ? `${f.label} <span style="font-size:10px;">(已移除)</span>` : f.label;
+      const pctText = isDropped ? '0%' : `${f.weight.toFixed(2)}%`;
+      const fillStyle = isDropped
+        ? `background:repeating-linear-gradient(45deg, ${cat.soft}, ${cat.soft} 6px, transparent 6px, transparent 12px); width:100%;`
+        : `background:${cat.fill}; width:${barW}%;`;
+      return `
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="flex:0 0 38%; font-size:11.5px; ${labelStyle} text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${f.feature}">${star}${labelText}</div>
+          <div style="flex:1; height:14px; background:${cat.soft}; border-radius:7px; overflow:hidden; border:1px solid var(--border);">
+            <div style="height:100%; ${fillStyle} border-radius:7px; transition:width .8s ease;"></div>
+          </div>
+          <div style="flex:0 0 52px; text-align:right; font-size:11.5px; font-weight:600; font-family:'DM Mono',monospace; color:${isDropped ? 'var(--muted)' : cat.fill};">${pctText}</div>
+        </div>`;
+    }).join('');
+
+    const legendItems = ['controllable', 'customer_context', 'order_numeric', 'dropped'].map(k => {
+      const c = _FI_CATEGORY[k];
+      return `<span style="display:inline-flex; align-items:center; gap:5px; font-size:10.5px; color:var(--muted);">
+        <span style="width:11px; height:11px; border-radius:3px; background:${c.fill}; display:inline-block;"></span>${c.name}</span>`;
+    }).join('');
+
+    el.innerHTML = `
+      <div style="display:flex; flex-wrap:wrap; gap:12px; padding-bottom:6px; border-bottom:1px solid var(--border);">
+        ${legendItems}
+        <span style="font-size:10.5px; color:var(--muted);">⭐ ROI 篩選維度</span>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:9px; margin-top:4px;">
+        ${bars}
+      </div>
+      <div style="font-size:10px; color:var(--muted); line-height:1.5; margin-top:4px;">${d.note || ''}</div>
+    `;
+  } catch (e) {
+    el.innerHTML = `<div style="color:var(--danger); font-size:12px;">特徵重要性載入失敗：${e.message}</div>`;
+  }
+}
+
+window.loadDelayFeatureImportance = loadDelayFeatureImportance;
 
 // Bind to window
 window.loadModelPerformance = loadModelPerformance;

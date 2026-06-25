@@ -1,103 +1,298 @@
+<style>
+  .opt-layout{display:grid;grid-template-columns:236px 1fr;gap:18px;align-items:start;}
+  @media(max-width:920px){.opt-layout{grid-template-columns:1fr;}}
+  .scn-rail{display:flex;flex-direction:column;gap:12px;position:sticky;top:8px;}
+  .scn-card{border:1px solid var(--border);border-radius:14px;padding:16px;cursor:pointer;background:var(--card);transition:transform .18s,border-color .18s,box-shadow .18s;}
+  .scn-card:hover{border-color:var(--primary);transform:translateY(-2px);}
+  .scn-card.active{border-color:var(--primary);background:linear-gradient(180deg,#eef5ff,#fff);box-shadow:0 8px 18px -8px rgba(67,112,150,.25);}
+  .scn-card .scn-tag{display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;margin-bottom:8px;}
+  .scn-card .scn-name{font-size:14px;font-weight:800;color:var(--text);line-height:1.35;}
+  .scn-card .scn-desc{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.5;}
+  .scn-help{font-size:11px;color:var(--muted);line-height:1.6;padding:12px;border:1px dashed var(--border);border-radius:10px;background:var(--slate-lt);}
+  .scn-banner{padding:14px 18px;border-radius:12px;font-size:13px;line-height:1.6;margin-bottom:16px;}
+  .roi-select{padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:white;font-size:12px;color:var(--text);cursor:pointer;font-family:inherit;}
+  .roi-info{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:var(--slate-lt);color:var(--muted);font-size:10px;cursor:pointer;margin-left:3px;font-style:normal;}
+  .roi-info:hover{background:var(--primary);color:white;}
+  #optKpiRow .kpi-card{align-items:flex-start;padding:18px;}
+  #optKpiRow .kpi-value{font-size:22px;white-space:nowrap;font-variant-numeric:tabular-nums;}
+  #optKpiRow .kpi-foot{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.4;}
+</style>
+
 <div class="page-header">
-  <h1 class="page-title">最佳化調度決策與比較</h1>
-  <div class="page-sub">使用 PuLP 整數規劃求解器，在預算限制下進行物流效益最大化決策</div>
+  <h1 class="page-title">最佳化調度決策</h1>
+  <div class="page-sub">依「是否已接單」分兩種決策情境 — 在左側切換。已接單看「該救誰」，未接單看「接不接、怎麼接」。</div>
 </div>
 
-<!-- Scenario comparisons -->
-<div class="panel">
-  <div class="panel-head">
-    <div>
-      <div class="panel-title">預算情境比較分析 (Budget Scenarios)</div>
-      <div class="panel-subtitle">比較不同物流預算配置下，可挽回的罰金與最高 ROI 方案</div>
+<div class="opt-layout">
+  <!-- 左側：決策情境選單 -->
+  <div class="scn-rail">
+    <div class="scn-card active" id="scnCardA" onclick="showOptScenario('A')">
+      <span class="scn-tag" style="background:#dcfce7;color:#15803d;">情境 A · 已接單</span>
+      <div class="scn-name">客戶風險補救</div>
+      <div class="scn-desc">訂單已成立、利潤是<b>帳載已知</b>，只有「會不會延遲」要預測。預算內挑出該優先補救（升級／聯繫）的高價值在險客戶。</div>
     </div>
-    <span class="tag" style="background:var(--slate-lt);" id="scenarioCount">0 個情境</span>
+    <div class="scn-card" id="scnCardB" onclick="showOptScenario('B')">
+      <span class="scn-tag" style="background:#e0e7ff;color:#4338ca;">情境 B · 未接單</span>
+      <div class="scn-name">接單 / 定價決策</div>
+      <div class="scn-desc">還沒接單。用<b>你設定的折扣／運送／毛利槓桿</b> ＋ <b>可預測的延遲</b>模擬，決定接不接、用什麼條件接。</div>
+    </div>
+    <div class="scn-help"><b>為什麼分兩種？</b><br>已接單＝利潤是帳載事實，問題只剩「該救誰」。未接單＝沒有誠實的收益預測，只能用你設定的槓桿＋延遲預測做決策。兩者混用會誤導。</div>
   </div>
-  <table class="risk-table">
-    <thead>
-      <tr>
-        <th>情境預算</th>
-        <th>可升級訂單數</th>
-        <th>預估升級花費</th>
-        <th>避免延遲罰金</th>
-        <th>預估淨效益 (ROI)</th>
-        <th>預算使用比例</th>
-      </tr>
-    </thead>
-    <tbody id="scenarioTableBody">
-      <tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted)">尚無情境數據</td></tr>
-    </tbody>
-  </table>
-  <div style="padding: 16px 24px; border-top: 1px solid var(--border); font-size:13px; color:var(--primary); font-weight:600;" id="scenarioRecommendation">—</div>
+
+  <!-- 右側：情境內容 -->
+  <div>
+    <!-- ════════════════ 情境 A：已接單 · 客戶風險補救 ════════════════ -->
+    <div id="scnA">
+      <div class="scn-banner" style="background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;">
+        <b>情境 A：已接單 · 客戶風險補救</b> — 利潤用<b>帳載實際值</b>（誠實），延遲用模型預測。目標：在預算內把 ROI 最大化，先救「高價值且高延遲風險」的客戶。
+      </div>
+
+      <!-- SLA 罰金（重算真價值） -->
+      <div class="panel" style="margin-bottom:16px;">
+        <div style="padding:14px 20px; display:flex; align-items:center; gap:18px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="field-label" style="margin:0;">每筆延遲罰金 (SLA Penalty $)
+              <span class="roi-info" onclick="openRoiInfo('penalty')" title="說明">ⓘ</span>
+            </span>
+            <input type="number" class="budget-input" id="roiPenalty" value="250" min="0" step="10" style="width:110px;" oninput="onRoiPenaltyChange()">
+          </div>
+          <div style="font-size:12px; color:var(--muted);">真價值 (Net-of-Service) = 帳載利潤 − 實際延遲 × 罰金；資料：驗證集 22,544 筆訂單。</div>
+        </div>
+      </div>
+
+      <!-- KPI -->
+      <div style="display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:14px; margin-bottom:18px;" id="optKpiRow">
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">帳載利潤 (Book Profit)</div><div class="kpi-value" id="roiBookProfit">--</div><div class="kpi-foot">帳面看起來賺的</div></div></div>
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">真價值 (Net-of-Service) <span class="roi-info" onclick="openRoiInfo('nos')">ⓘ</span></div><div class="kpi-value" id="roiNetValue">--</div><div class="kpi-foot">扣掉延遲代價後</div></div></div>
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">被服務侵蝕 (Erosion)</div><div class="kpi-value" id="roiErosion" style="color:var(--danger);">--</div><div class="kpi-foot">延遲吃掉的金額</div></div></div>
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">假性賺錢比例 <span class="roi-info" onclick="openRoiInfo('fp')">ⓘ</span></div><div class="kpi-value" id="roiFpPct" style="color:var(--danger);">--</div><div class="kpi-foot">帳面賺/實際賠</div></div></div>
+        <div class="kpi-card"><div class="kpi-info"><div class="kpi-label">預期在險利潤 (EPAR) <span class="roi-info" onclick="openRoiInfo('epar')">ⓘ</span></div><div class="kpi-value" id="roiEpar">--</div><div class="kpi-foot">利潤×延遲機率</div></div></div>
+      </div>
+
+      <!-- 預算情境比較（組員既有） -->
+      <div class="panel" style="margin-bottom:18px;">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">預算情境比較分析 (Budget Scenarios)
+              <span class="roi-info" onclick="openRoiInfo('scenarios')">ⓘ</span></div>
+            <div class="panel-subtitle">比較不同物流預算下可挽回的罰金與最高 ROI；點任一列「套用並模擬」直接算出該救哪些訂單</div>
+          </div>
+          <span class="tag" style="background:var(--slate-lt);" id="scenarioCount">0 個情境</span>
+        </div>
+        <table class="risk-table">
+          <thead>
+            <tr>
+              <th>情境預算</th><th>可升級訂單數</th><th>預估升級花費</th>
+              <th>避免延遲罰金</th><th>預估淨效益 (ROI)</th><th>預算使用比例</th><th>決策動作</th>
+            </tr>
+          </thead>
+          <tbody id="scenarioTableBody">
+            <tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">尚無情境數據</td></tr>
+          </tbody>
+        </table>
+        <div style="padding: 16px 24px; border-top: 1px solid var(--border); font-size:13px; color:var(--primary); font-weight:600;" id="scenarioRecommendation">—</div>
+      </div>
+
+      <!-- 調度試算 + 結果（組員既有 PuLP 求解：該救誰） -->
+      <div class="grid-2" style="margin-bottom:18px;">
+        <div class="panel" style="height: fit-content;">
+          <div class="panel-head">
+            <div class="panel-title">調度預算試算參數</div>
+          </div>
+          <div class="opt-body" style="padding:20px; display:flex; flex-direction:column; gap:16px;">
+            <div>
+              <label class="field-label">物流預算上限 Budget (USD)</label>
+              <input type="number" class="budget-input" id="optPageBudgetInput" value="5000" min="0">
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+              <div>
+                <label class="field-label">單筆升級成本 ($)</label>
+                <input type="number" class="budget-input" id="optPageUpgradeCost" value="80" min="0">
+              </div>
+              <div>
+                <label class="field-label">單筆延遲罰金 ($)</label>
+                <input type="number" class="budget-input" id="optPageDelayPenalty" value="250" min="0">
+              </div>
+            </div>
+            <button class="run-btn hidden" id="optPageRunBtn" onclick="runPageOptimize()">
+              開始計算最佳化調度方案
+            </button>
+            <div class="locked-box" id="optPageLockedBox">
+              🔒 需要 Manager 權限才能進行調度參數優化
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">調度效益明細（該救誰）</div>
+            <span class="role-badge badge-viewer" id="optPageRoleBadge">Viewer</span>
+          </div>
+          <div class="opt-body" style="padding:20px;">
+            <div id="optPageResultPlaceholder" style="text-align:center; padding:48px 0; color:var(--muted); font-size:13px;">
+              Manager 執行最佳化運算後，此處將顯示升級調度清單。
+            </div>
+            <div id="optPageResult" class="hidden" style="display:flex; flex-direction:column; gap:16px;">
+              <div class="stat-grid" style="display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-bottom:10px;">
+                <div class="stat-box" style="background:var(--slate-lt); padding:10px; border-radius:8px;">
+                  <div class="stat-label" style="font-size:10px;">建議升級訂單</div>
+                  <div class="stat-value" style="font-size:16px; font-weight:700;" id="optPageSelected">—</div>
+                </div>
+                <div class="stat-box" style="background:var(--slate-lt); padding:10px; border-radius:8px;">
+                  <div class="stat-label" style="font-size:10px;">預估淨效益</div>
+                  <div class="stat-value green" style="font-size:16px; font-weight:700;" id="optPageSaving">—</div>
+                </div>
+                <div class="stat-box" style="background:var(--slate-lt); padding:10px; border-radius:8px;">
+                  <div class="stat-label" style="font-size:10px;">預估升級花費</div>
+                  <div class="stat-value" style="font-size:16px; font-weight:700;" id="optPageCost">—</div>
+                </div>
+                <div class="stat-box" style="background:var(--slate-lt); padding:10px; border-radius:8px;">
+                  <div class="stat-label" style="font-size:10px;">預算使用比例</div>
+                  <div class="stat-value" style="font-size:16px; font-weight:700;" id="optPageUsage">—</div>
+                </div>
+              </div>
+              <div style="height: 6px; background: var(--slate-lt); border-radius: 3px; overflow: hidden; margin-top: -8px; margin-bottom: 4px;">
+                <div id="optPageUsageFill" style="height: 100%; width: 0%; background: var(--primary); transition: width 0.3s;"></div>
+              </div>
+              <div id="optPageManagerAnalysisBox" style="padding:12px; background:#f0f7ff; border-radius:8px; font-size:13px;">
+                <div style="font-weight:700; color:var(--primary); margin-bottom:4px;">主管調度建議</div>
+                <div id="optPageManagerAnalysisText"></div>
+                <div id="optPageManagerAnalysisFactors" style="display:flex; flex-direction:column; gap:8px; margin-top:10px;"></div>
+              </div>
+              <div class="ord-list" id="optPageOrdList" style="max-height: 180px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- EPAR 在險名單 -->
+      <div class="panel" style="margin-bottom:18px;">
+        <div class="panel-head">
+          <div><div class="panel-title">預期在險利潤名單 (At-Risk by EPAR)</div>
+            <div class="panel-subtitle">最該優先處理的訂單：利潤高且延遲機率高（EPAR = 帳載利潤 × P(late)），依 EPAR 由高到低</div></div>
+          <span class="tag" id="roiAtRiskCount">0 筆</span>
+        </div>
+        <div style="padding:14px 18px; display:flex; gap:10px; flex-wrap:wrap; border-bottom:1px solid var(--border);">
+          <select class="roi-select" id="roiSegFilter" onchange="loadRoiPortfolio()"><option value="">全部客群</option></select>
+          <select class="roi-select" id="roiRegionFilter" onchange="loadRoiPortfolio()"><option value="">全部區域</option></select>
+          <select class="roi-select" id="roiDiscFilter" onchange="loadRoiPortfolio()">
+            <option value="">全部折扣</option><option value="low">折扣 &lt;10%</option>
+            <option value="mid">折扣 10–25%</option><option value="high">折扣 &gt;25%</option>
+          </select>
+        </div>
+        <div class="table-scroll" style="max-height:380px;">
+          <table class="risk-table">
+            <thead><tr><th>訂單</th><th>EPAR</th><th>淨在險<span class="roi-info" onclick="openRoiInfo('netepar')">ⓘ</span></th><th>帳載利潤</th><th>P(late)</th><th>客群</th><th>決策動作</th></tr></thead>
+            <tbody id="roiAtRiskBody"><tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">載入中...</td></tr></tbody>
+          </table>
+        </div>
+        <div id="roiScatterNote" style="padding:8px 18px; font-size:11px; color:var(--muted); border-top:1px solid var(--border);"></div>
+      </div>
+
+      <!-- B1 帳戶前瞻 forecast -->
+      <div class="panel">
+        <div class="panel-head">
+          <div><div class="panel-title">帳戶前瞻預估（趨勢延伸）
+            <span class="roi-info" onclick="openRoiInfo('forecast')">ⓘ</span></div>
+            <div class="panel-subtitle">把過去每月數字順趨勢延長到未來幾個月，看走向。利潤線是「過去趨勢延長」非 AI 預測（利潤無法準確預測），請當方向參考；陰影為誤差範圍。點 ⓘ 看說明</div></div>
+        </div>
+        <div style="padding:16px 18px; display:flex; gap:10px; flex-wrap:wrap; align-items:end; border-bottom:1px solid var(--border);">
+          <div><label class="field-label">分群</label>
+            <select class="roi-select" id="optFcUnit" onchange="loadOptForecast()">
+              <option value="segment">客群 Segment</option><option value="region">區域 Region</option>
+            </select></div>
+          <div><label class="field-label">群組</label>
+            <select class="roi-select" id="optFcGroup" onchange="loadOptForecast()"><option value="">全部</option></select></div>
+          <div><label class="field-label">預測月數</label>
+            <input type="number" class="budget-input" id="optFcHorizon" value="3" min="1" max="12" style="width:90px;"></div>
+          <div><label class="field-label">未來量倍數
+            <span class="roi-info" onclick="openRoiInfo('volume')">ⓘ</span></label>
+            <input type="number" class="budget-input" id="optFcVolume" value="1.0" min="0.1" max="5" step="0.1" style="width:90px;"></div>
+          <button class="run-btn" id="optFcRunBtn" onclick="loadOptForecast()" style="width:auto; padding:9px 16px;">更新預測</button>
+        </div>
+        <div style="padding:16px; position:relative; height:320px;">
+          <canvas id="optForecastChart"></canvas>
+          <div id="optFcFallback" style="display:none; color:var(--muted); font-size:13px; text-align:center; padding-top:40px;"></div>
+        </div>
+        <div id="optFcNote" style="padding:8px 18px; font-size:11px; color:var(--muted); border-top:1px solid var(--border);"></div>
+      </div>
+    </div>
+
+    <!-- ════════════════ 情境 B：未接單 · 接單/定價決策 ════════════════ -->
+    <div id="scnB" class="hidden">
+      <div class="scn-banner" style="background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;">
+        <b>情境 B：未接單 · 接單/定價決策</b> — <b>沒有誠實的收益預測</b>；利潤是「你設定的毛利槓桿」、延遲是模型預測。掃描折扣×運送找最佳條件、看各槓桿影響，決定接單／婉拒。
+      </div>
+
+      <!-- What-if 模擬器 -->
+      <div class="panel" style="margin-bottom:18px;">
+        <div class="panel-head">
+          <div><div class="panel-title">What-if 模擬器 (折扣 × 運送)</div>
+            <div class="panel-subtitle">掃描槓桿 → 帳載利潤估計 + 預測延遲 → 預期淨值；建議接單/婉拒與條件</div></div>
+        </div>
+        <div style="padding:18px; display:grid; grid-template-columns:repeat(4,1fr); gap:12px;">
+          <div><label class="field-label">客群</label><select class="budget-input" id="wfSegment"><option>Consumer</option><option>Corporate</option><option>Home Office</option></select></div>
+          <div><label class="field-label">區域</label><select class="budget-input" id="wfRegion"></select></div>
+          <div><label class="field-label">品類</label><input class="budget-input" id="wfCategory" value="Cleats"></div>
+          <div><label class="field-label">市場</label><select class="budget-input" id="wfMarket"><option>Europe</option><option>LATAM</option><option>Pacific Asia</option><option>USCA</option><option>Africa</option></select></div>
+          <div><label class="field-label">商品單價 ($)</label><input type="number" class="budget-input" id="wfPrice" value="59.99" min="0"></div>
+          <div><label class="field-label">數量</label><input type="number" class="budget-input" id="wfQty" value="2" min="1"></div>
+          <div><label class="field-label">預計天數</label><input type="number" class="budget-input" id="wfDays" value="4" min="1" max="7"></div>
+          <div style="display:flex; align-items:end; gap:8px;">
+            <button class="run-btn" id="wfRunBtn" onclick="runWhatif()" style="flex:1;">執行 What-if 掃描</button>
+            <div class="locked-box hidden" id="wfLockedBox" style="flex:1; font-size:11px; text-align:center; padding:8px;">🔒 需 Manager 權限</div>
+          </div>
+        </div>
+        <div id="wfResult" class="hidden" style="padding:0 18px 18px;">
+          <div id="wfBest" style="padding:12px 14px; border-radius:8px; background:#f0f7ff; font-size:13px; margin-bottom:14px;"></div>
+          <div class="field-label">預期淨值熱力圖（列＝折扣，欄＝運送；點格子看明細）</div>
+          <div id="wfHeatmap" style="overflow-x:auto; padding-top:8px;"></div>
+        </div>
+      </div>
+
+      <!-- B2 隱藏槓桿分析 -->
+      <div class="panel" style="margin-bottom:18px;">
+        <div class="panel-head">
+          <div><div class="panel-title">隱藏槓桿分析 (Hidden Levers)
+            <span class="roi-info" onclick="openRoiInfo('lever')">ⓘ</span></div>
+            <div class="panel-subtitle">固定其他條件，逐一擾動各可控槓桿，看哪個對「預期淨值」影響最大（用上面 What-if 的設定）</div></div>
+          <button class="run-btn" id="levRunBtn" onclick="runLeverage()" style="width:auto; padding:9px 16px;">分析隱藏槓桿</button>
+          <div class="locked-box hidden" id="levLockedBox" style="font-size:11px; padding:8px 14px;">🔒 需 Manager 權限</div>
+        </div>
+        <div id="levResult" class="hidden" style="padding:16px 18px;">
+          <div id="levBase" style="font-size:12px; color:var(--muted); margin-bottom:12px;"></div>
+          <div id="levBody" style="display:flex; flex-direction:column; gap:10px;"></div>
+        </div>
+        <div id="levPlaceholder" style="padding:24px; text-align:center; color:var(--muted); font-size:13px;">設定好上面的 What-if 條件後，按「分析隱藏槓桿」。</div>
+      </div>
+
+      <!-- 預測-vs-實際 校準 trust map -->
+      <div class="panel">
+        <div class="panel-head">
+          <div><div class="panel-title">預測-vs-實際 校準 (Trust Map)</div>
+            <div class="panel-subtitle">用「樣本外」測試集背書預測可信度。點群組看說明</div></div>
+        </div>
+        <div class="grid-2" style="align-items:start; padding:18px; gap:18px;">
+          <div>
+            <div class="field-label">延遲模型可信度（AUC，越高越準）</div>
+            <div id="trustDelay" style="display:flex; flex-direction:column; gap:8px; margin-top:8px;"></div>
+          </div>
+          <div>
+            <div class="field-label">收益模型可信度（R²，越高越準）</div>
+            <div id="trustProfit" style="display:flex; flex-direction:column; gap:8px; margin-top:8px;"></div>
+          </div>
+        </div>
+        <div style="padding:0 18px 16px; font-size:11px; color:var(--muted);" id="trustNote"></div>
+      </div>
+    </div>
+  </div>
 </div>
 
-<!-- Detailed Optimization controls (Manager only) -->
-<div class="grid-2">
-  <div class="panel" style="height: fit-content;">
-    <div class="panel-head">
-      <div class="panel-title">調度預算試算參數</div>
-    </div>
-    <div class="opt-body" style="padding:20px; display:flex; flex-direction:column; gap:16px;">
-      <div>
-        <label class="field-label">物流預算上限 Budget (USD)</label>
-        <input type="number" class="budget-input" id="optPageBudgetInput" value="5000" min="0">
-      </div>
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-        <div>
-          <label class="field-label">單筆升級成本 ($)</label>
-          <input type="number" class="budget-input" id="optPageUpgradeCost" value="80" min="0">
-        </div>
-        <div>
-          <label class="field-label">單筆延遲罰金 ($)</label>
-          <input type="number" class="budget-input" id="optPageDelayPenalty" value="250" min="0">
-        </div>
-      </div>
-      
-      <button class="run-btn hidden" id="optPageRunBtn" onclick="runPageOptimize()">
-        開始計算最佳化調度方案
-      </button>
-      <div class="locked-box" id="optPageLockedBox">
-        🔒 需要 Manager 權限才能進行調度參數優化
-      </div>
-    </div>
-  </div>
-
-  <div class="panel">
-    <div class="panel-head">
-      <div class="panel-title">調度效益明細</div>
-      <span class="role-badge badge-viewer" id="optPageRoleBadge">Viewer</span>
-    </div>
-    <div class="opt-body" style="padding:20px;">
-      <div id="optPageResultPlaceholder" style="text-align:center; padding:48px 0; color:var(--muted); font-size:13px;">
-        Manager 執行最佳化運算後，此處將顯示升級調度清單。
-      </div>
-      <div id="optPageResult" class="hidden" style="display:flex; flex-direction:column; gap:16px;">
-        <div class="stat-grid" style="display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-bottom:10px;">
-          <div class="stat-box" style="background:var(--slate-lt); padding:10px; border-radius:8px;">
-            <div class="stat-label" style="font-size:10px;">建議升級訂單</div>
-            <div class="stat-value" style="font-size:16px; font-weight:700;" id="optPageSelected">—</div>
-          </div>
-          <div class="stat-box" style="background:var(--slate-lt); padding:10px; border-radius:8px;">
-            <div class="stat-label" style="font-size:10px;">預估淨效益</div>
-            <div class="stat-value green" style="font-size:16px; font-weight:700;" id="optPageSaving">—</div>
-          </div>
-          <div class="stat-box" style="background:var(--slate-lt); padding:10px; border-radius:8px;">
-            <div class="stat-label" style="font-size:10px;">預估升級花費</div>
-            <div class="stat-value" style="font-size:16px; font-weight:700;" id="optPageCost">—</div>
-          </div>
-          <div class="stat-box" style="background:var(--slate-lt); padding:10px; border-radius:8px;">
-            <div class="stat-label" style="font-size:10px;">預算使用比例</div>
-            <div class="stat-value" style="font-size:16px; font-weight:700;" id="optPageUsage">—</div>
-          </div>
-        </div>
-        <div style="height: 6px; background: var(--slate-lt); border-radius: 3px; overflow: hidden; margin-top: -8px; margin-bottom: 4px;">
-          <div id="optPageUsageFill" style="height: 100%; width: 0%; background: var(--primary); transition: width 0.3s;"></div>
-        </div>
-        <div id="optPageManagerAnalysisBox" style="padding:12px; background:#f0f7ff; border-radius:8px; font-size:13px;">
-          <div style="font-weight:700; color:var(--primary); margin-bottom:4px;">主管調度建議</div>
-          <div id="optPageManagerAnalysisText"></div>
-        </div>
-        <div class="ord-list" id="optPageOrdList" style="max-height: 180px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
-      </div>
-    </div>
+<!-- 共用說明 / 明細 popup -->
+<div id="roiInfoModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.55); z-index:1200; align-items:center; justify-content:center; padding:20px;" onclick="closeRoiInfo(event)">
+  <div style="background:white; border-radius:14px; width:100%; max-width:440px; padding:24px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.18); position:relative;" onclick="event.stopPropagation()">
+    <button onclick="closeRoiInfo()" style="position:absolute; top:12px; right:16px; border:none; background:transparent; font-size:22px; cursor:pointer; color:var(--muted);">&times;</button>
+    <div style="font-size:15px; font-weight:700; margin-bottom:10px;" id="roiInfoTitle">說明</div>
+    <div style="font-size:13px; line-height:1.7; color:var(--text);" id="roiInfoBody"></div>
   </div>
 </div>

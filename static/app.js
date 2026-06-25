@@ -64,7 +64,9 @@ async function loadComponents() {
   const sections = document.querySelectorAll('.page-section[data-src]');
   const promises = Array.from(sections).map(async (el) => {
     try {
-      const resp = await fetch(el.getAttribute('data-src'));
+      // 加版本參數防瀏覽器快取舊元件（開發期每次抓最新；正式可改為固定版本號）
+      const src = el.getAttribute('data-src');
+      const resp = await fetch(src + (src.includes('?') ? '&' : '?') + 'v=' + Date.now(), { cache: 'no-store' });
       if (resp.ok) {
         el.innerHTML = await resp.text();
       } else {
@@ -113,10 +115,10 @@ function showPage(pageId) {
     if (window.populateRegionDropdown) populateRegionDropdown();
     if (window.applyFilters) applyFilters();
     if (window.loadRegionalRisk) loadRegionalRisk();
+    if (window.initRiskBubble) initRiskBubble();   // Manager 專屬泡泡圖
   } else if (pageId === 'optimization') {
     if (window.loadMonthlyChart) loadMonthlyChart();
-  } else if (pageId === 'roi-simulator') {
-    if (window.loadRoiSimulator) loadRoiSimulator();
+    if (window.initOptDecision) initOptDecision();   // A/B 決策情境（已折入 ROI 模擬器內容）
   } else if (pageId === 'model-perf') {
     if (window.loadModelPerformance) loadModelPerformance();
   } else if (pageId === 'profit-prediction') {
@@ -502,7 +504,6 @@ async function setRole(role) {
   const navItems = {
     'nav-dashboard': true,
     'nav-optimization': true,
-    'nav-roi-simulator': true,
     'nav-risk-list': isMOrEng,
     'nav-ai-assistant': isMOrEng,
     'nav-profit-prediction': true,
@@ -518,9 +519,9 @@ async function setRole(role) {
   }
 
   const allowedPages = {
-    viewer: ['dashboard', 'optimization', 'roi-simulator', 'profit-prediction'],
-    manager: ['dashboard', 'optimization', 'roi-simulator', 'risk-list', 'ai-assistant', 'profit-prediction', 'llm-settings'],
-    engineer: ['dashboard', 'optimization', 'roi-simulator', 'risk-list', 'ai-assistant', 'profit-prediction', 'model-perf', 'region-map', 'rbac', 'llm-settings']
+    viewer: ['dashboard', 'optimization', 'profit-prediction'],
+    manager: ['dashboard', 'optimization', 'risk-list', 'ai-assistant', 'profit-prediction', 'llm-settings'],
+    engineer: ['dashboard', 'optimization', 'risk-list', 'ai-assistant', 'profit-prediction', 'model-perf', 'region-map', 'rbac', 'llm-settings']
   };
 
   let activePageId = 'dashboard';
@@ -588,6 +589,15 @@ async function setRole(role) {
   if (optPageRunBtn) optPageRunBtn.classList.toggle('hidden', !isMOrEng);
   const optPageLockedBox = document.getElementById('optPageLockedBox');
   if (optPageLockedBox) optPageLockedBox.classList.toggle('hidden', isMOrEng);
+  // 情境B 決策動作鎖（What-if 掃描 / 隱藏槓桿）：即時切換角色時同步
+  [['wfRunBtn', 'wfLockedBox'], ['levRunBtn', 'levLockedBox']].forEach(([b, l]) => {
+    const btn = document.getElementById(b), lock = document.getElementById(l);
+    if (btn) btn.classList.toggle('hidden', !isMOrEng);
+    if (lock) lock.classList.toggle('hidden', isMOrEng);
+  });
+  // 風險訂單頁 Manager 專屬泡泡圖：即時切換角色時同步顯示
+  const riskBubblePanel = document.getElementById('riskBubblePanel');
+  if (riskBubblePanel) riskBubblePanel.classList.toggle('hidden', !isMOrEng);
   const optPageResult = document.getElementById('optPageResult');
   if (optPageResult) optPageResult.classList.add('hidden');
   const optPageResultPlaceholder = document.getElementById('optPageResultPlaceholder');

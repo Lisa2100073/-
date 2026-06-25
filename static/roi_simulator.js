@@ -3,7 +3,6 @@
 // 防 overflow：圖表先 destroy 再建；篩選只觸發 loadRoiPortfolio（不遞迴 loadRoiSimulator）。
 // ==========================================
 
-let _roiScatterChart = null;
 let _roiLoaded = false;
 
 const _fmtMoney = (v) => (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString();
@@ -15,6 +14,11 @@ const ROI_INFO = {
   fp: ['假性賺錢比例', '帳載利潤為正、但扣掉延遲代價後真價值變負的訂單，占所有帳面賺錢訂單的比例。比例越高代表帳面數字越不可信。'],
   epar: ['預期在險利潤 EPAR', 'EPAR = 帳載利潤 × 延遲機率 P(late)。代表「這筆利潤有多少暴露在延遲風險下」，數字越大越該優先介入。'],
   trust: ['Trust Map 校準', '用模型沒看過的「樣本外」測試集，比對預測 vs 實際：延遲看 AUC（0.5=亂猜、1=完美）、收益看 R²。藉「已知」背書「預測」在哪些客群可信。'],
+  netepar: ['淨在險利潤 (Net EPAR)', '淨在險 = EPAR − 升級(救援)成本。EPAR 是「曝險量」（帳載利潤×延遲機率），淨在險再扣掉「救這筆要花的升級成本」，更貼近實際決策：救起來划不划算。'],
+  forecast: ['帳戶前瞻預估（趨勢延伸）', '把這個客群／區域「過去每個月的數字」順著趨勢延長到未來幾個月，看大概往上還是往下。要老實說一件事：利潤那條線不是 AI 真的「預測」出來的——利潤幾乎無法被準確預測，所以它只是「過去帳面利潤的趨勢延長」，請當方向參考、別當成「保證會賺多少」。延遲率那條才是模型真的能預測的。圖上的淺色陰影＝估計的誤差範圍（約 95% 信心），越往未來越寬，代表越不確定。'],
+  volume: ['未來量倍數', '把未來月份的「金額類」預測（真價值/帳載利潤）乘上這個倍數，模擬「給定未來設定量」的情境（例如下季業務量放大 1.2 倍）。延遲率是比率，不受倍數縮放。'],
+  lever: ['隱藏槓桿分析', '固定其他條件，逐一把每個可控槓桿（折扣/運送/天數/數量）在候選值內掃一遍，量測它對「預期淨值」的極差（max−min）。極差越大＝這個槓桿越關鍵。延遲為真預測、利潤為帳載估計。'],
+  scenarios: ['預算情境比較怎麼看', '每一列＝「假設給 X 元升級預算」會發生什麼。各欄意思：可升級訂單數＝這筆預算能救幾單；避免延遲罰金＝救了之後少賠多少錢；預估淨效益(ROI)＝避免的罰金減掉升級花費，這欄是真正的賺賠、越大越划算；預算使用比例＝這筆預算用掉多少。用法：找「淨效益」最高、CP 值最好的那一列，點該列的「套用並模擬」，下方求解器就會用那個預算實際算出「該救哪些訂單」。'],
 };
 
 function openRoiInfo(key, customTitle, customBody) {
@@ -67,12 +71,11 @@ function _populateOnce(selectId, values) {
 }
 
 async function loadRoiPortfolio() {
-  const vAxis = document.getElementById('roiValueAxis').value;
-  const rAxis = document.getElementById('roiRiskAxis').value;
   const seg = document.getElementById('roiSegFilter').value;
   const region = document.getElementById('roiRegionFilter').value;
   const disc = document.getElementById('roiDiscFilter').value;
-  const qs = new URLSearchParams({ value_axis: vAxis, risk_axis: rAxis, penalty: _roiPenalty(), max_points: 1500 });
+  // 散點已移除；只取 at_risk_list（後端用 value_axis/risk_axis 預設值即可），max_points 設小以減 payload
+  const qs = new URLSearchParams({ penalty: _roiPenalty(), max_points: 1 });
   if (seg) qs.set('segment', seg);
   if (region) qs.set('region', region);
   if (disc) qs.set('discount_band', disc);
@@ -81,61 +84,31 @@ async function loadRoiPortfolio() {
     const d = await fetch(`${API_BASE}/api/roi/portfolio?${qs.toString()}`).then(r => r.json());
     _populateOnce('roiSegFilter', d.filters?.segments || []);
     _populateOnce('roiRegionFilter', d.filters?.regions || []);
-    renderRoiScatter(d, vAxis, rAxis);
     renderAtRisk(d.at_risk_list || []);
     const note = document.getElementById('roiScatterNote');
-    if (note) note.textContent = `符合篩選 ${d.total_filtered.toLocaleString()} 筆${d.truncated ? `，散點取樣顯示 ${d.points_returned} 筆（保護效能）` : ''}。`;
+    if (note) note.textContent = `符合篩選 ${d.total_filtered.toLocaleString()} 筆訂單；以下列出 EPAR 最高的前 ${(d.at_risk_list || []).length} 筆。`;
   } catch (e) { console.error('roi portfolio', e); }
-}
-
-function renderRoiScatter(d, vAxis, rAxis) {
-  const canvas = document.getElementById('roiScatter');
-  const fb = document.getElementById('roiScatterFallback');
-  if (!window.Chart || !canvas) {
-    if (canvas) canvas.style.display = 'none';
-    if (fb) { fb.style.display = 'block'; fb.textContent = '圖表元件未載入，已改以名單呈現。'; }
-    return;
-  }
-  if (fb) fb.style.display = 'none';
-  canvas.style.display = 'block';
-  const pts = (d.points || []).map(p => ({ x: p.risk, y: p.value, _p: p }));
-  const colors = (d.points || []).map(p => p.fp ? 'rgba(192,57,43,0.65)' : 'rgba(67,112,150,0.5)');
-  if (_roiScatterChart) { _roiScatterChart.destroy(); _roiScatterChart = null; }   // 防止重疊/記憶體堆積
-  _roiScatterChart = new Chart(canvas.getContext('2d'), {
-    type: 'scatter',
-    data: { datasets: [{ data: pts, pointRadius: 3, pointHoverRadius: 6, backgroundColor: colors }] },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: { callbacks: { label: (c) => { const p = c.raw._p; return `${p.id} · 價值 ${_fmtMoney(p.value)} · 風險 ${p.risk}`; } } },
-      },
-      scales: {
-        x: { title: { display: true, text: rAxis === 'true_label' ? '實際延遲 (0/1)' : '延遲機率 P(late)' } },
-        y: { title: { display: true, text: vAxis === 'profit_actual' ? '帳載利潤 $' : '真價值 Net-of-Service $' } },
-      },
-      onClick: (evt, els) => {
-        if (!els || !els.length) return;
-        const p = pts[els[0].index]._p;
-        openRoiInfo(null, `訂單 ${p.id}`,
-          `<div style="line-height:2;">客群：${p.segment}<br>區域：${p.region}<br>價值：<b>${_fmtMoney(p.value)}</b><br>風險：<b>${p.risk}</b><br>EPAR：${_fmtMoney(p.epar)}<br>${p.fp ? '<span style=\"color:#c0392b;font-weight:700;\">⚠ 假性賺錢：帳面賺、實際賠</span>' : '✅ 非假性賺錢'}</div>`);
-      },
-    },
-  });
 }
 
 function renderAtRisk(list) {
   document.getElementById('roiAtRiskCount').textContent = `${list.length} 筆`;
   const body = document.getElementById('roiAtRiskBody');
-  if (!list.length) { body.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--muted)">無資料</td></tr>`; return; }
-  body.innerHTML = list.map(o => `
+  if (!list.length) { body.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">無資料</td></tr>`; return; }
+  body.innerHTML = list.map(o => {
+    const net = (o.net_epar != null) ? o.net_epar : o.epar;
+    const act = o.order_id_hash
+      ? `<button onclick="openExplainModal('${o.order_id_hash}')" style="padding:3px 9px;font-size:11px;border:1px solid var(--primary);color:var(--primary);background:white;border-radius:6px;cursor:pointer;white-space:nowrap;">🔎 診斷</button>`
+      : '<span style="color:var(--muted);font-size:11px;">—</span>';
+    return `
     <tr>
       <td><span class="order-id">${o.id}</span></td>
       <td style="font-weight:700;">${_fmtMoney(o.epar)}</td>
+      <td style="color:${net < 0 ? 'var(--danger)' : 'var(--success)'};">${_fmtMoney(net)}${o.upgrade_cost != null ? `<span style="color:var(--muted);font-size:10px;"> (−$${Math.round(o.upgrade_cost)})</span>` : ''}</td>
       <td>${_fmtMoney(o.profit_actual)}</td>
       <td>${_fmtPct(o.p_late)}</td>
       <td>${o.segment}</td>
-    </tr>`).join('');
+      <td>${act}</td>
+    </tr>`; }).join('');
 }
 
 async function loadRoiTrustMap() {
@@ -172,12 +145,167 @@ function renderTrustRows(elId, rows, kind) {
 function onRoiPenaltyChange() {
   // 罰金改變只重算 summary + portfolio（不重載整頁，避免重複請求堆疊）
   clearTimeout(window._roiPenaltyTimer);
-  window._roiPenaltyTimer = setTimeout(() => { loadRoiSummary(); loadRoiPortfolio(); }, 350);
+  window._roiPenaltyTimer = setTimeout(() => {
+    loadRoiSummary(); loadRoiPortfolio();
+    if (document.getElementById('optForecastChart')) loadOptForecast();
+  }, 350);
+}
+
+// ════════ 合併進最佳化調度頁：A/B 情境切換 + B1 forecast + B2 槓桿 ════════
+let _optForecastChart = null;
+
+// 最佳化調度頁初始化（取代舊 loadRoiSimulator；由 app.js showPage('optimization') 呼叫）
+function initOptDecision() {
+  syncRoiSimulatorRole();
+  loadRoiSummary();
+  loadRoiPortfolio();
+  populateWhatifRegions();
+  window._optFcLoaded = false;
+  window._optTrustLoaded = false;
+  showOptScenario('A');   // 預設情境 A
+}
+
+function showOptScenario(s) {
+  const a = document.getElementById('scnA'), b = document.getElementById('scnB');
+  if (!a || !b) return;
+  const isA = (s === 'A');
+  a.classList.toggle('hidden', !isA);
+  b.classList.toggle('hidden', isA);
+  const ca = document.getElementById('scnCardA'), cb = document.getElementById('scnCardB');
+  if (ca) ca.classList.toggle('active', isA);
+  if (cb) cb.classList.toggle('active', !isA);
+  // 懶載入：避免一進頁就打所有 API
+  if (isA) {
+    if (!window._optFcLoaded) { loadOptForecast(); window._optFcLoaded = true; }
+  } else {
+    populateWhatifRegions();
+    if (!window._optTrustLoaded) { loadRoiTrustMap(); window._optTrustLoaded = true; }
+  }
+}
+
+function _populateForecastGroups(groups) {
+  const sel = document.getElementById('optFcGroup');
+  if (!sel) return;
+  const sig = (groups || []).join('|');
+  if (sel.dataset.sig === sig) return;        // 同一組不重建（保留選擇）
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">全部</option>' + (groups || []).map(g => `<option value="${g}">${g}</option>`).join('');
+  if ((groups || []).includes(cur)) sel.value = cur;
+  sel.dataset.sig = sig;
+}
+
+async function loadOptForecast() {
+  const unit = document.getElementById('optFcUnit')?.value || 'segment';
+  const group = document.getElementById('optFcGroup')?.value || '';
+  const horizon = Math.max(1, Math.min(parseInt(document.getElementById('optFcHorizon')?.value) || 3, 12));
+  const vol = parseFloat(document.getElementById('optFcVolume')?.value) || 1.0;
+  const note = document.getElementById('optFcNote');
+  const qs = new URLSearchParams({ unit, horizon, volume_factor: vol, penalty: _roiPenalty() });
+  if (group) qs.set('group', group);
+  try {
+    const r = await fetch(`${API_BASE}/api/roi/forecast?${qs.toString()}`);
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      if (note) note.textContent = (e.detail || '預測載入失敗');
+      return;
+    }
+    const d = await r.json();
+    _populateForecastGroups(d.groups || []);
+    renderForecastChart(d);
+    if (note) note.textContent = `${d.note}（方法：${d.method}）`;
+  } catch (e) { console.error('forecast', e); }
+}
+
+function renderForecastChart(d) {
+  const canvas = document.getElementById('optForecastChart');
+  const fb = document.getElementById('optFcFallback');
+  if (!window.Chart || !canvas) {
+    if (canvas) canvas.style.display = 'none';
+    if (fb) { fb.style.display = 'block'; fb.textContent = '圖表元件未載入。'; }
+    return;
+  }
+  if (fb) fb.style.display = 'none';
+  canvas.style.display = 'block';
+  const h = d.history || {}, f = d.forecast || {};
+  const hm = h.months || [], fm = f.months || [];
+  const nh = hm.length, nf = fm.length;
+  const labels = hm.concat(fm);
+  const hist = (h.net_of_service || []).concat(Array(nf).fill(null));
+  const fcLine = Array(nh).fill(null);
+  if (nh) fcLine[nh - 1] = (h.net_of_service || [])[nh - 1];   // 接點
+  (f.net_of_service || []).forEach(v => fcLine.push(v));
+  const ciHigh = Array(nh).fill(null).concat(f.net_of_service_high || []);
+  const ciLow = Array(nh).fill(null).concat(f.net_of_service_low || []);
+  if (_optForecastChart) { _optForecastChart.destroy(); _optForecastChart = null; }
+  _optForecastChart = new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: {
+      labels, datasets: [
+        { label: '真價值(歷史)', data: hist, borderColor: '#437096', backgroundColor: 'transparent', tension: .25, pointRadius: 2, borderWidth: 2 },
+        { label: '真價值(預測)', data: fcLine, borderColor: '#7c3aed', borderDash: [6, 4], backgroundColor: 'transparent', tension: .25, pointRadius: 3, borderWidth: 2 },
+        { label: '信賴上界', data: ciHigh, borderColor: 'transparent', backgroundColor: 'rgba(124,58,237,0.12)', pointRadius: 0, fill: '+1' },
+        { label: '信賴下界', data: ciLow, borderColor: 'transparent', backgroundColor: 'rgba(124,58,237,0.12)', pointRadius: 0, fill: false },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { filter: (it) => !String(it.text).startsWith('信賴') } },
+        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y == null ? '—' : _fmtMoney(c.parsed.y)}` } },
+      },
+      scales: { y: { title: { display: true, text: '真價值 $' } }, x: { ticks: { maxRotation: 0, autoSkip: true } } },
+    },
+  });
+}
+
+async function runLeverage() {
+  const btn = document.getElementById('levRunBtn');
+  const payload = {
+    customer_segment: document.getElementById('wfSegment').value,
+    order_region: document.getElementById('wfRegion').value || 'Western Europe',
+    category_name: document.getElementById('wfCategory').value || 'Cleats',
+    market: document.getElementById('wfMarket').value,
+    product_price: parseFloat(document.getElementById('wfPrice').value) || 59.99,
+    order_item_quantity: parseInt(document.getElementById('wfQty').value) || 1,
+    days_for_shipment: parseFloat(document.getElementById('wfDays').value) || 4,
+    discount_rate: 0.1,
+    penalty: _roiPenalty(),
+  };
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>分析中...'; }
+  try {
+    const d = await fetch(`${API_BASE}/api/roi/leverage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    }).then(r => r.json());
+    document.getElementById('levPlaceholder').classList.add('hidden');
+    document.getElementById('levResult').classList.remove('hidden');
+    const b = d.base || {};
+    document.getElementById('levBase').innerHTML =
+      `目前條件基準：預期淨值 <b style="color:${(b.expected_net || 0) >= 0 ? '#15803d' : '#b91c1c'}">${_fmtMoney(b.expected_net || 0)}</b>（帳載利潤估計 ${_fmtMoney(b.profit_pred || 0)}、延遲機率 ${_fmtPct(b.p_late || 0)}）`;
+    const max = Math.max(...(d.levers || []).map(l => Math.abs(l.impact)), 1);
+    document.getElementById('levBody').innerHTML = (d.levers || []).map((l, i) => {
+      const w = Math.round((Math.abs(l.impact) / max) * 100);
+      return `<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-weight:700;font-size:13px;">${i + 1}. ${l.label}</span>
+          <span style="font-family:monospace;font-size:12px;">影響 ${_fmtMoney(l.impact)}</span></div>
+        <div style="height:8px;border-radius:4px;background:var(--slate-lt);margin:8px 0;overflow:hidden;"><div style="height:100%;width:${w}%;background:var(--primary);"></div></div>
+        <div style="font-size:11px;color:var(--muted);">最佳值：<b>${l.best_value}</b> → 預期淨值 ${_fmtMoney(l.best_net)}（目前設定：${l.current_value}）</div>
+      </div>`;
+    }).join('');
+  } catch (e) { showToast('槓桿分析失敗：' + e.message, 'error'); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = '分析隱藏槓桿'; } }
 }
 
 function syncRoiSimulatorRole() {
   const role = window.edisState?.currentRole || 'viewer';
   const isMgr = role === 'manager' || role === 'engineer';
+  // 情境B 決策動作鎖（What-if 掃描 / 隱藏槓桿）：Manager 以上才可執行；Viewer 看得到面板但按鈕變鎖定框
+  [['wfRunBtn', 'wfLockedBox'], ['levRunBtn', 'levLockedBox']].forEach(([btnId, lockId]) => {
+    const b = document.getElementById(btnId), l = document.getElementById(lockId);
+    if (b) b.classList.toggle('hidden', !isMgr);
+    if (l) l.classList.toggle('hidden', isMgr);
+  });
+  // 舊 ROI optimize 元件（已折併，保留 null-safe）
   const runBtn = document.getElementById('roiOptRunBtn');
   const lock = document.getElementById('roiOptLockedBox');
   const badge = document.getElementById('roiOptRoleBadge');
@@ -252,8 +380,18 @@ async function runWhatif() {
     document.getElementById('wfResult').classList.remove('hidden');
     const b = d.best || {};
     const good = (b.expected_net || 0) > 0;
-    document.getElementById('wfBest').innerHTML =
-      `<b>建議：${d.decision}</b><br>最佳組合：折扣 <b>${_fmtPct(b.discount_rate || 0)}</b> × <b>${b.shipping_mode}</b> → 預測收益 ${_fmtMoney(b.profit_pred || 0)}、延遲機率 ${_fmtPct(b.p_late || 0)}、<b style="color:${good ? '#15803d' : '#b91c1c'}">預期淨值 ${_fmtMoney(b.expected_net || 0)}</b>`;
+    const banner = document.getElementById('wfBest');
+    banner.style.background = good ? '#f0fdf4' : '#fef2f2';
+    banner.style.border = good ? '1px solid #bbf7d0' : '1px solid #fecaca';
+    banner.style.color = good ? '#166534' : '#991b1b';
+    banner.innerHTML = `
+      <div style="display:flex; align-items:center; gap:12px;">
+        <span style="font-size:26px;">${good ? '✅' : '🚫'}</span>
+        <div>
+          <div style="font-size:15px; font-weight:800;">${good ? '建議接單 (Accept)' : '建議婉拒／重議 (Decline)'}</div>
+          <div style="font-size:12px; margin-top:3px; line-height:1.6;">最佳條件：折扣 <b>${_fmtPct(b.discount_rate || 0)}</b> × <b>${b.shipping_mode}</b> → 帳載利潤估計 ${_fmtMoney(b.profit_pred || 0)}、延遲機率 ${_fmtPct(b.p_late || 0)}、<b>預期淨值 ${_fmtMoney(b.expected_net || 0)}</b></div>
+        </div>
+      </div>`;
     renderWhatifHeatmap(d);
   } catch (e) {
     showToast('What-if 失敗：' + e.message, 'error');
@@ -298,3 +436,8 @@ window.runWhatif = runWhatif;
 window.openRoiInfo = openRoiInfo;
 window.closeRoiInfo = closeRoiInfo;
 window.syncRoiSimulatorRole = syncRoiSimulatorRole;
+// 合併進最佳化調度頁的新函式
+window.initOptDecision = initOptDecision;
+window.showOptScenario = showOptScenario;
+window.loadOptForecast = loadOptForecast;
+window.runLeverage = runLeverage;

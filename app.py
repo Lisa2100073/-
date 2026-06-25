@@ -2584,6 +2584,122 @@ async def get_profit_feature_importance(
     }
 
 
+@app.get("/api/delay/feature-importance")
+async def get_delay_feature_importance(
+    x_role: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    """
+    [公開] 回傳延遲 (XGBoost) 模型的特徵重要性，正規化為百分比並分類著色。
+    權重取自 model.feature_importances_；另附訓練時被移除的特徵 (weight=0)。
+    """
+    import numpy as np
+
+    model_path = BASE_DIR / "models" / "xgboost_model.json"
+    if not model_path.exists():
+        raise HTTPException(status_code=503, detail="延遲模型尚未就緒。")
+
+    model = _get_delay_xgb_model(model_path)
+
+    # 特徵名稱來源：feature_mapping.json -> feature_columns
+    mapping_path = BASE_DIR / "models" / "feature_mapping.json"
+    with open(mapping_path, encoding="utf-8") as f:
+        feature_columns = json.load(f).get("feature_columns", [])
+
+    importances = np.asarray(model.feature_importances_, dtype=float)
+    n_model = int(len(importances))
+
+    caveat = None
+    if len(feature_columns) != n_model:
+        caveat = (
+            f"feature_columns 長度 ({len(feature_columns)}) 與模型特徵數 ({n_model}) 不一致，"
+            f"已以較短者對齊。"
+        )
+        size = min(len(feature_columns), n_model)
+        feature_columns = feature_columns[:size]
+        importances = importances[:size]
+
+    total = float(importances.sum()) or 1.0
+    percentages = (importances / total) * 100.0
+
+    # 友善 zh-TW 標籤（明顯者）
+    label_map = {
+        "Days for shipment (scheduled)": "預定出貨天數",
+        "Product Price": "商品單價",
+        "Order Item Quantity": "訂購數量",
+        "Order Item Discount Rate": "折扣率",
+        "Order Item Profit Ratio": "利潤率",
+        "Order Profit Per Order": "訂單利潤",
+        "Order Region_encoded": "訂單區域(編碼)",
+        "Category Name_encoded": "商品類別(編碼)",
+        "Order Country_encoded": "訂單國家(編碼)",
+        "order_dayofweek": "下單星期",
+        "order_month": "下單月份",
+        "order_hour": "下單時段",
+        "order_is_weekend": "是否週末下單",
+    }
+
+    controllable_keys = ("Discount", "Days for shipment", "Quantity", "Shipping Mode")
+    context_keys = (
+        "Segment", "Region", "Market", "Department", "Category",
+        "Type", "Country", "City", "State",
+    )
+    filter_axis_keys = ("Discount", "Segment", "Region")
+
+    def classify(name: str) -> str:
+        if any(k in name for k in controllable_keys):
+            return "controllable"
+        if any(k in name for k in context_keys):
+            return "customer_context"
+        return "order_numeric"
+
+    def is_filter(name: str) -> bool:
+        return any(k in name for k in filter_axis_keys)
+
+    features = []
+    for name, pct in zip(feature_columns, percentages):
+        features.append({
+            "feature": name,
+            "label": label_map.get(name, name),
+            "weight": round(float(pct), 2),
+            "category": classify(name),
+            "is_filter_axis": is_filter(name),
+        })
+
+    features.sort(key=lambda r: r["weight"], reverse=True)
+
+    # 附加訓練時被移除的特徵 (weight=0, 灰色)
+    metrics = {}
+    if METRICS_PATH.exists():
+        with open(METRICS_PATH, encoding="utf-8") as f:
+            metrics = json.load(f)
+    dropped_columns = metrics.get("dropped_columns", []) or []
+    dropped = [
+        {
+            "feature": name,
+            "label": label_map.get(name, name),
+            "weight": 0,
+            "category": "dropped",
+            "is_filter_axis": False,
+        }
+        for name in dropped_columns
+    ]
+
+    note = (
+        "權重取自 XGBoost 模型 feature_importances_，已正規化為 %。"
+        "⭐=同時是 ROI 名單的篩選維度。灰色=訓練時被移除的特徵。"
+    )
+    if caveat:
+        note = f"{note}（注意：{caveat}）"
+
+    return {
+        "features": features + dropped,
+        "total_features": len(features),
+        "dropped": dropped,
+        "note": note,
+    }
+
+
 @app.get("/api/profit/predictions")
 async def get_profit_predictions(
     x_role: Optional[str] = Header(default=None),
@@ -2743,6 +2859,57 @@ def _filter_decision(df: pd.DataFrame, segment, region, category, shipping, disc
     return df
 
 
+def _forecast_series(values, horizon: int = 1, season_period: int = 0) -> dict:
+    """趨勢外推（B4 升級版）：移動平均平滑 + 線性趨勢 (+可選季節性) + 殘差信賴區間。
+
+    取代原本單純的一次多項式外推；純函式、無遞迴、horizon 上限封頂（防 overflow）。
+    回傳每個未來步的 point / low / high 與所用方法字串。
+    """
+    import numpy as np
+    y = np.asarray([float(v) for v in values], dtype=float)
+    n = int(len(y))
+    horizon = max(1, min(int(horizon), 12))          # 上限保護
+    season_period = max(0, min(int(season_period), 12))
+    if n < 2:
+        last = float(y[-1]) if n else 0.0
+        return {"method": "flat", "slope": 0.0, "sigma": 0.0, "ci": False,
+                "points": [last] * horizon, "low": [last] * horizon, "high": [last] * horizon}
+
+    # 移動平均平滑（窗=3；不足則退化為原序列）
+    win = 3 if n >= 3 else 1
+    if win > 1:
+        kernel = np.ones(win) / win
+        smooth = np.convolve(y, kernel, mode="valid")
+        x_s = np.arange(win - 1, n, dtype=float)
+    else:
+        smooth, x_s = y, np.arange(n, dtype=float)
+    coef = np.polyfit(x_s, smooth, 1)
+    slope = float(coef[0])
+
+    # 季節性（可選）：以週期平均殘差修正
+    seasonal = np.zeros(n)
+    use_season = bool(season_period) and n >= 2 * season_period
+    if use_season:
+        resid_s = y - np.polyval(coef, np.arange(n, dtype=float))
+        for i in range(n):
+            seasonal[i] = float(np.mean(resid_s[i % season_period:: season_period]))
+
+    fitted = np.polyval(coef, np.arange(n, dtype=float)) + seasonal
+    resid = y - fitted
+    sigma = float(np.std(resid)) if n > 2 else float(np.std(y))
+
+    pts, low, high = [], [], []
+    for h in range(1, horizon + 1):
+        base_f = float(np.polyval(coef, n - 1 + h))
+        seas_f = float(seasonal[(n - 1 + h) % season_period]) if use_season else 0.0
+        val = base_f + seas_f
+        margin = 1.96 * sigma * (1 + 0.1 * (h - 1))   # 不確定性隨步長略增
+        pts.append(val); low.append(val - margin); high.append(val + margin)
+    method = "moving_avg+trend" + ("+seasonal" if use_season else "")
+    return {"method": method, "slope": slope, "sigma": round(sigma, 2), "ci": True,
+            "points": pts, "low": low, "high": high}
+
+
 class ProfitSingleRequest(BaseModel):
     shipping_mode: str = "Standard Class"
     order_region: str = "Western Europe"
@@ -2883,6 +3050,7 @@ async def roi_portfolio(
     points = [
         {
             "id": make_display_order_id(r.order_id_hash),
+            "order_id_hash": str(r.order_id_hash),   # 供鑽取後點單筆叫 /api/explain LIME
             "value": round(float(r.value), 2),
             "risk": round(float(r.risk), 4),
             "epar": round(float(r.epar), 2),
@@ -2897,7 +3065,10 @@ async def roi_portfolio(
     at_risk_list = [
         {
             "id": make_display_order_id(r.order_id_hash),
+            "order_id_hash": str(r.order_id_hash),   # 原始 hash：供 /api/explain LIME 彈窗使用
             "epar": round(float(r.epar), 2),
+            "upgrade_cost": round(float(r.upgrade_cost), 2),
+            "net_epar": round(float(r.epar) - float(r.upgrade_cost), 2),  # 淨在險：EPAR 扣救援(升級)成本
             "profit_actual": round(float(r.profit_actual), 2),
             "p_late": round(float(r.p_late), 4),
             "net_of_service": round(float(r.net_of_service), 2),
@@ -3090,9 +3261,9 @@ async def diagnose_deterioration(
         months = monthly["_month"].tolist()
         nos_vals = monthly["net_of_service"].tolist()
         late_vals = monthly["late_rate"].tolist()
-        x = np.arange(len(nos_vals), dtype=float)
-        slope = float(np.polyfit(x, nos_vals, 1)[0])
-        forecast = float(np.polyval(np.polyfit(x, nos_vals, 1), len(nos_vals)))
+        fc = _forecast_series(nos_vals, horizon=1)   # B4：移動平均+趨勢+信賴區間
+        slope = fc["slope"]
+        forecast = fc["points"][0]
         series.append({
             "group": str(name),
             "months": months,
@@ -3101,12 +3272,16 @@ async def diagnose_deterioration(
             "orders": [int(v) for v in monthly["orders"].tolist()],
             "trend_slope": round(slope, 2),
             "forecast_next": round(forecast, 2),
+            "forecast_low": round(fc["low"][0], 2),
+            "forecast_high": round(fc["high"][0], 2),
         })
         deteriorating.append({
             "group": str(name),
             "trend_slope": round(slope, 2),
             "last_net_of_service": round(float(nos_vals[-1]), 2),
             "forecast_next": round(forecast, 2),
+            "forecast_low": round(fc["low"][0], 2),
+            "forecast_high": round(fc["high"][0], 2),
         })
 
     deteriorating.sort(key=lambda r: r["trend_slope"])
@@ -3115,7 +3290,292 @@ async def diagnose_deterioration(
         "penalty_basis": penalty,
         "series": series,
         "deteriorating": deteriorating,
-        "note": "forecast 為各群逐月真價值的線性趨勢外推（簡單法），僅供方向參考。",
+        "forecast_method": "moving_avg+trend",
+        "note": "forecast 為各群逐月真價值的『移動平均+趨勢』外推，附殘差 ±1.96σ 信賴區間（forecast_low/high），僅供方向參考。",
+    }
+
+
+@app.get("/api/roi/portfolio-customer")
+async def roi_portfolio_customer(
+    value_axis: str = "net_of_service",
+    risk_axis: str = "p_late",
+    segment: Optional[str] = None,
+    region: Optional[str] = None,
+    category: Optional[str] = None,
+    shipping: Optional[str] = None,
+    discount_band: Optional[str] = None,
+    penalty: float = 250.0,
+    max_points: int = 1500,
+    x_role: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    """[B3] 客戶層 portfolio 散點：把訂單層彙整到 customer_id_hash，再做真價值-風險散點與在險名單。"""
+    df = _apply_value_risk(_load_decision_df(), value_axis, risk_axis, max(0.0, float(penalty)))
+    df = _filter_decision(df, segment, region, category, shipping, discount_band)
+
+    if df.empty:
+        return {"level": "customer", "value_axis": value_axis, "risk_axis": risk_axis,
+                "total_filtered": 0, "points_returned": 0, "truncated": False,
+                "points": [], "at_risk_list": [],
+                "filters": {"segments": sorted(_load_decision_df()["customer_segment"].dropna().unique().tolist()),
+                            "regions": sorted(_load_decision_df()["order_region"].dropna().unique().tolist())}}
+
+    # 客戶層彙整：價值=各客戶加總、風險=各客戶平均（加權至訂單數）
+    grp = df.groupby("customer_id_hash")
+    cust = grp.agg(
+        value=("value", "sum"),
+        risk=("risk", "mean"),
+        epar=("epar", "sum"),
+        profit_actual=("profit_actual", "sum"),
+        net_of_service=("net_of_service", "sum"),
+        p_late=("p_late", "mean"),
+        orders=("order_id_hash", "count"),
+        segment=("customer_segment", "first"),
+        region=("order_region", "first"),
+        fp=("is_false_positive_value", "max"),
+    ).reset_index()
+    total = int(len(cust))
+
+    max_points = max(100, min(int(max_points), 3000))
+    sample = cust.sample(n=max_points, random_state=42) if total > max_points else cust
+    points = [
+        {
+            "id": make_display_order_id(r.customer_id_hash).replace("ORD-", "CUST-"),
+            "value": round(float(r.value), 2),
+            "risk": round(float(r.risk), 4),
+            "epar": round(float(r.epar), 2),
+            "orders": int(r.orders),
+            "segment": str(r.segment),
+            "region": str(r.region),
+            "fp": int(r.fp),
+        }
+        for r in sample.itertuples(index=False)
+    ]
+
+    at_risk = cust.sort_values("epar", ascending=False).head(50)
+    at_risk_list = [
+        {
+            "id": make_display_order_id(r.customer_id_hash).replace("ORD-", "CUST-"),
+            "epar": round(float(r.epar), 2),
+            "profit_actual": round(float(r.profit_actual), 2),
+            "p_late": round(float(r.p_late), 4),
+            "net_of_service": round(float(r.net_of_service), 2),
+            "orders": int(r.orders),
+            "segment": str(r.segment),
+            "region": str(r.region),
+        }
+        for r in at_risk.itertuples(index=False)
+    ]
+
+    return {
+        "level": "customer",
+        "value_axis": value_axis,
+        "risk_axis": risk_axis,
+        "total_filtered": total,
+        "points_returned": len(points),
+        "truncated": total > max_points,
+        "points": points,
+        "at_risk_list": at_risk_list,
+        "filters": {
+            "segments": sorted(_load_decision_df()["customer_segment"].dropna().unique().tolist()),
+            "regions": sorted(_load_decision_df()["order_region"].dropna().unique().tolist()),
+        },
+    }
+
+
+@app.get("/api/roi/forecast")
+async def roi_forecast(
+    unit: str = "segment",
+    group: Optional[str] = None,
+    horizon: int = 3,
+    penalty: float = 250.0,
+    volume_factor: float = 1.0,
+    season: int = 0,
+    x_role: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    """[B1] 帳戶前瞻 forecast：對選定客群/區域外推未來 horizon 個月。
+
+    誠實標示：利潤為『帳載利潤趨勢外推』（非收益模型前瞻預測，收益不可誠實預測 R²≈0），
+    延遲率為歷史延遲外推（延遲才是真預測軸）；可給定未來量 volume_factor 縮放金額。
+    """
+    col = "customer_segment" if unit == "segment" else "order_region"
+    df = _load_decision_df().copy()
+    penalty = max(0.0, float(penalty))
+    horizon = max(1, min(int(horizon), 12))
+    vf = max(0.1, min(float(volume_factor), 5.0))
+    df["net_of_service"] = df["profit_actual"] - df["true_label"] * penalty
+    dt = pd.to_datetime(df["order_date"], errors="coerce")
+    df = df.assign(_month=dt.dt.to_period("M").astype(str)).dropna(subset=["_month"])
+    df = df[df["_month"] != "NaT"]
+    groups = sorted(df[col].dropna().unique().tolist())
+
+    if group:
+        df = df[df[col] == group]
+    monthly = df.groupby("_month").agg(
+        book_profit=("profit_actual", "sum"),
+        net_of_service=("net_of_service", "sum"),
+        late_rate=("true_label", "mean"),
+        orders=("order_id_hash", "count"),
+    ).reset_index().sort_values("_month")
+
+    if len(monthly) < 3:
+        raise HTTPException(
+            status_code=404,
+            detail="該群組可用月數不足（<3），無法外推；請放寬群組或重建決策資料集。",
+        )
+
+    months = monthly["_month"].tolist()
+    nos_fc = _forecast_series(monthly["net_of_service"].tolist(), horizon, season)
+    book_fc = _forecast_series(monthly["book_profit"].tolist(), horizon, season)
+    late_fc = _forecast_series(monthly["late_rate"].tolist(), horizon, season)
+
+    last_period = pd.Period(months[-1], freq="M")
+    future_months = [str(last_period + i) for i in range(1, horizon + 1)]
+
+    def scale(arr):
+        return [round(float(v) * vf, 2) for v in arr]
+
+    def clip01(arr):
+        return [round(min(1.0, max(0.0, float(v))), 4) for v in arr]
+
+    return {
+        "unit": unit,
+        "group": group or "全部",
+        "groups": groups,
+        "penalty_basis": penalty,
+        "horizon": horizon,
+        "volume_factor": vf,
+        "method": nos_fc["method"],
+        "history": {
+            "months": months,
+            "book_profit": [round(float(v), 2) for v in monthly["book_profit"].tolist()],
+            "net_of_service": [round(float(v), 2) for v in monthly["net_of_service"].tolist()],
+            "late_rate": [round(float(v), 4) for v in monthly["late_rate"].tolist()],
+            "orders": [int(v) for v in monthly["orders"].tolist()],
+        },
+        "forecast": {
+            "months": future_months,
+            "net_of_service": scale(nos_fc["points"]),
+            "net_of_service_low": scale(nos_fc["low"]),
+            "net_of_service_high": scale(nos_fc["high"]),
+            "book_profit": scale(book_fc["points"]),
+            "late_rate": clip01(late_fc["points"]),
+            "late_rate_low": clip01(late_fc["low"]),
+            "late_rate_high": clip01(late_fc["high"]),
+        },
+        "note": ("利潤線是「過去帳面利潤的趨勢延長」，不是 AI 預測（利潤無法準確預測），請當方向參考；"
+                 "延遲率是過去延遲的趨勢延長。陰影是估計的誤差範圍（約 95% 信心）。"
+                 "「未來量倍數」會把金額按倍數放大模擬未來業務量（延遲率是比率，不放大）。"),
+    }
+
+
+@app.post("/api/roi/leverage")
+def roi_leverage(
+    body: WhatIfRequest,
+    x_role: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    """[B2] 隱藏槓桿分析：固定其他條件，逐一擾動各可控槓桿（折扣/運送/天數/數量），
+
+    量測各槓桿在候選值內對『預期淨值』的邊際影響（極差），由大到小排序。
+    延遲為真預測、利潤為帳載估計；評估次數封頂（防 overflow）。
+    """
+    penalty = max(0.0, float(body.penalty))
+    base = body.dict()
+
+    def eval_net(feat: dict):
+        profit_pred = _predict_profit_single(feat)
+        delay = predict_single_order(SingleOrderPredictRequest(
+            shipping_mode=feat.get("shipping_mode"),
+            order_region=feat["order_region"],
+            days_for_shipment=feat["days_for_shipment"],
+            product_price=feat["product_price"],
+            order_item_quantity=feat["order_item_quantity"],
+            customer_segment=feat["customer_segment"],
+            market=feat["market"],
+            order_date=feat.get("order_date"),
+            order_item_discount_rate=feat.get("discount_rate"),
+        ))
+        p_late = float(delay["p_late"])
+        return profit_pred - p_late * penalty, profit_pred, p_late
+
+    base_net, base_profit, base_p = eval_net(base)
+
+    # 各槓桿候選值（封頂 6 個，總評估 ≤ 1 + 4×6）
+    mode_cands = list(dict.fromkeys([str(m) for m in (body.mode_grid or [])])) or \
+        ["Standard Class", "Second Class", "First Class", "Same Day"]
+    levers = {
+        "discount_rate": ("折扣率", [0.0, 0.05, 0.10, 0.15, 0.20, 0.25]),
+        "shipping_mode": ("運送方式", mode_cands[:6]),
+        "days_for_shipment": ("預計天數", [1, 2, 3, 4, 5, 6]),
+        "order_item_quantity": ("數量", [1, 2, 3, 5, 8]),
+    }
+
+    results = []
+    for key, (label, cands) in levers.items():
+        cells = []
+        for v in cands[:6]:
+            net, pr, pl = eval_net({**base, key: v})
+            cells.append({"value": v, "expected_net": round(net, 2),
+                          "profit_pred": round(pr, 2), "p_late": round(pl, 4)})
+        nets = [c["expected_net"] for c in cells]
+        best = max(cells, key=lambda c: c["expected_net"])
+        results.append({
+            "lever": key,
+            "label": label,
+            "impact": round(max(nets) - min(nets), 2),
+            "best_value": best["value"],
+            "best_net": best["expected_net"],
+            "current_value": base.get(key),
+            "cells": cells,
+        })
+
+    results.sort(key=lambda r: r["impact"], reverse=True)
+    return {
+        "penalty_basis": penalty,
+        "base": {"expected_net": round(base_net, 2),
+                 "profit_pred": round(base_profit, 2), "p_late": round(base_p, 4)},
+        "levers": results,
+        "note": "影響=該槓桿在候選值內對預期淨值的極差（max−min），由大到小排序。延遲為真預測、利潤為帳載估計。",
+    }
+
+
+@app.get("/api/roi/bubble")
+async def roi_bubble(
+    by: str = "segment",
+    penalty: float = 250.0,
+    x_role: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    """[風險訂單頁 Manager] 訂單級聚合泡泡：客群/區域 × 風險。
+
+    X=平均延遲機率、Y=平均真價值、泡泡大小=訂單數、顏色=假性賺錢比例。
+    訂單級（已去重），與下方品項級名單粒度不同——前端會標清楚。
+    """
+    col = "customer_segment" if by == "segment" else "order_region"
+    df = _load_decision_df().copy()
+    penalty = max(0.0, float(penalty))
+    df["net_of_service"] = df["profit_actual"] - df["true_label"] * penalty
+    groups = []
+    for name, g in df.groupby(col):
+        groups.append({
+            "key": str(name),
+            "orders": int(len(g)),
+            "avg_p_late": round(float(g["p_late"].mean()), 4),
+            "avg_net_of_service": round(float(g["net_of_service"].mean()), 2),
+            "sum_net_of_service": round(float(g["net_of_service"].sum()), 2),
+            "sum_epar": round(float(g["epar"].sum()), 2),
+            "fp_rate": round(float(g["is_false_positive_value"].mean()), 4),
+        })
+    groups.sort(key=lambda r: -r["sum_epar"])
+    return {
+        "by": by,
+        "level": "order",
+        "penalty_basis": penalty,
+        "total_orders": int(len(df)),
+        "groups": groups,
+        "note": "訂單級聚合（已去重，與下方品項級名單粒度不同）。X=平均延遲機率、Y=平均真價值、泡泡大小=訂單數、顏色=假性賺錢比例（越紅越多帳面賺實際賠）。",
     }
 
 
