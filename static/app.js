@@ -115,7 +115,6 @@ function showPage(pageId) {
     if (window.populateRegionDropdown) populateRegionDropdown();
     if (window.applyFilters) applyFilters();
     if (window.loadRegionalRisk) loadRegionalRisk();
-    if (window.initRiskBubble) initRiskBubble();   // Manager 專屬泡泡圖
   } else if (pageId === 'optimization') {
     if (window.loadMonthlyChart) loadMonthlyChart();
     if (window.initOptDecision) initOptDecision();   // A/B 決策情境（已折入 ROI 模擬器內容）
@@ -604,9 +603,6 @@ async function setRole(role) {
   const _optLayout = document.querySelector('.opt-layout');
   if (_optLayout) _optLayout.style.gridTemplateColumns = isMOrEng ? '236px 1fr' : '1fr';
   if (!isMOrEng) { document.getElementById('scnA')?.classList.remove('hidden'); document.getElementById('scnB')?.classList.add('hidden'); }
-  // 風險訂單頁 Manager 專屬泡泡圖：即時切換角色時同步顯示
-  const riskBubblePanel = document.getElementById('riskBubblePanel');
-  if (riskBubblePanel) riskBubblePanel.classList.toggle('hidden', !isMOrEng);
   const optPageResult = document.getElementById('optPageResult');
   if (optPageResult) optPageResult.classList.add('hidden');
   const optPageResultPlaceholder = document.getElementById('optPageResultPlaceholder');

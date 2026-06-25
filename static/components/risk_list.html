@@ -62,28 +62,6 @@
   </div>
 </div>
 
-<!-- Manager 專屬：訂單級風險泡泡圖（鑽取 + LIME + 縮放） -->
-<div class="panel hidden" id="riskBubblePanel" style="margin-bottom:20px;">
-  <div class="panel-head">
-    <div>
-      <div class="panel-title">📊 訂單風險泡泡圖（Manager 專屬）</div>
-      <div class="panel-subtitle">訂單級聚合（已去重，與下方品項級名單粒度不同）：X=平均延遲機率、Y=平均真價值、泡泡大小=訂單數、顏色=假性賺錢比例。點泡泡鑽取個別訂單，點訂單看 LIME 診斷；滾輪／框選可縮放</div>
-    </div>
-    <div style="display:flex; gap:8px; align-items:center;">
-      <select id="bubbleBy" onchange="loadRiskBubble()" style="padding:6px;border:1px solid var(--border);border-radius:6px;font-size:12px;">
-        <option value="segment">依客群</option>
-        <option value="region">依區域</option>
-      </select>
-      <button id="bubbleBackBtn" onclick="bubbleBackToOverview()" class="hidden" style="padding:5px 10px;font-size:11px;border:1px solid var(--border);border-radius:6px;background:white;cursor:pointer;">← 返回總覽</button>
-      <button onclick="resetBubbleZoom()" style="padding:5px 10px;font-size:11px;border:1px solid var(--border);border-radius:6px;background:white;cursor:pointer;">重設縮放</button>
-    </div>
-  </div>
-  <div style="padding:16px; position:relative; height:380px;">
-    <canvas id="riskBubbleChart"></canvas>
-  </div>
-  <div id="riskBubbleNote" style="padding:8px 18px; font-size:11px; color:var(--muted); border-top:1px solid var(--border);"></div>
-</div>
-
 <!-- Interactive Map & What-if Simulation Simulator Area -->
 <div class="grid-2">
   <div style="display:flex; flex-direction:column; gap:20px;">

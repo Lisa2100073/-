@@ -104,8 +104,8 @@
         <div style="padding: 16px 24px; border-top: 1px solid var(--border); font-size:13px; color:var(--primary); font-weight:600;" id="scenarioRecommendation">—</div>
       </div>
 
-      <!-- 調度試算 + 結果（組員既有 PuLP 求解：該救誰；操作型，Manager 才顯示） -->
-      <div class="grid-2" style="margin-bottom:18px;" id="optSolverBlock">
+      <!-- 調度試算 + 結果（組員既有 PuLP 求解：該救誰；操作型，Manager 才顯示）。結果放在試算參數下方（直向堆疊） -->
+      <div style="display:flex; flex-direction:column; gap:18px; margin-bottom:18px;" id="optSolverBlock">
         <div class="panel" style="height: fit-content;">
           <div class="panel-head">
             <div class="panel-title">調度預算試算參數</div>
